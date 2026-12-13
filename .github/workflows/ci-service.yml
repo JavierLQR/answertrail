@@ -27,6 +27,12 @@ jobs:
           cache: ${{ !env.ACT && 'npm' || '' }}
       - run: npm ci
       - run: npm run build -w ${{ inputs.workspace }}
+      # Si hay prueba del bundle, se arranca de verdad (Nest, rutas, errores), sin AWS: un bundle que
+      # compila pero revienta al arrancar no pasa.
+      - name: Probar el bundle
+        run: |
+          spec=${{ inputs.workspace }}/test/bundle.int.spec.ts
+          if [ -f "$spec" ]; then npx vitest run "$spec"; fi
 
   terraform:
     if: inputs.infra != ''
