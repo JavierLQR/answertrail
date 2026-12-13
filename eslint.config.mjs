@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs';
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
 import { createNodeResolver, importX } from 'eslint-plugin-import-x';
+import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 // Una zona por subcarpeta de `dir`: esa carpeta no puede importar de sus hermanas. Se calcula al
@@ -37,6 +38,8 @@ export default defineConfig(
   },
   js.configs.recommended,
   tseslint.configs.recommended,
+  // Los scripts .mjs corren en Node: process, console…
+  { files: ['**/*.mjs'], languageOptions: { globals: globals.node } },
   {
     plugins: { 'import-x': importX },
     settings: {

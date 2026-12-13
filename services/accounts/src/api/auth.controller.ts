@@ -1,0 +1,58 @@
+import { readCookie, REFRESH_COOKIE } from '@answertrail/auth';
+import { GoogleLoginBody } from '@answertrail/contracts';
+import { HttpError, ZodPipe } from '@answertrail/lambda';
+import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
+
+import { loginWithGoogle } from '../domain/login';
+import { logout as endSession } from '../domain/logout';
+import { refreshSession } from '../domain/refresh';
+import { clearedCookies, sessionCookies } from './cookies';
+import { getDeps } from './deps';
+
+/** Lo único que necesitamos de la respuesta de Express: poner las cookies. */
+type CookieResponse = { setHeader(name: 'Set-Cookie', value: string[]): unknown };
+
+/** Entrar, renovar y cerrar la sesión. Las tres responden 204 y dejan la sesión en cookies. */
+@Controller('auth')
+export class AuthController {
+  @Post('google')
+  @HttpCode(204)
+  async google(
+    @Body(new ZodPipe(GoogleLoginBody)) body: GoogleLoginBody,
+    @Res({ passthrough: true }) res: CookieResponse,
+  ): Promise<void> {
+    const deps = await getDeps();
+    const session = await loginWithGoogle(body.idToken, deps);
+    res.setHeader('Set-Cookie', sessionCookies(session, deps.cookieOptions));
+  }
+
+  @Post('refresh')
+  @HttpCode(204)
+  async refresh(
+    @Headers('cookie') cookie: string | undefined,
+    @Res({ passthrough: true }) res: CookieResponse,
+  ): Promise<void> {
+    const deps = await getDeps();
+    try {
+      const session = await refreshSession(readCookie(cookie, REFRESH_COOKIE), deps);
+      res.setHeader('Set-Cookie', sessionCookies(session, deps.cookieOptions));
+    } catch (error) {
+      // Una sesión que no se puede renovar se borra del navegador: la web irá al login.
+      if (error instanceof HttpError && error.status === 401) {
+        res.setHeader('Set-Cookie', clearedCookies(deps.cookieOptions));
+      }
+      throw error;
+    }
+  }
+
+  @Post('logout')
+  @HttpCode(204)
+  async logout(
+    @Headers('cookie') cookie: string | undefined,
+    @Res({ passthrough: true }) res: CookieResponse,
+  ): Promise<void> {
+    const deps = await getDeps();
+    await endSession(readCookie(cookie, REFRESH_COOKIE), deps);
+    res.setHeader('Set-Cookie', clearedCookies(deps.cookieOptions));
+  }
+}

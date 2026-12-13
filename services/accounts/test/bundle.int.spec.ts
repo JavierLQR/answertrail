@@ -1,0 +1,64 @@
+// Prueba el bundle ya construido (dist/api/index.js), tal como lo ejecutará Lambda: arranca Nest,
+// enruta, valida y responde los errores con su forma. No necesita LocalStack: estas dos peticiones
+// se responden antes de tocar AWS, y AWS_ENDPOINT_URL apunta a un puerto cerrado por si acaso.
+//   npm run build -w services/accounts && npx vitest run services/accounts/test/bundle.int.spec.ts
+import { createRequire } from 'node:module';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+type Response = { statusCode: number; body: string };
+type Handler = (event: unknown, context: unknown) => Promise<Response>;
+
+let handler: Handler;
+
+beforeAll(() => {
+  Object.assign(process.env, {
+    TABLE_NAME: 'no-existe',
+    JWT_PRIVATE_KEY_PARAM: '/no/existe',
+    JWT_PUBLIC_KEY_PARAM: '/no/existe',
+    GOOGLE_CLIENT_ID: 'cid',
+    COOKIE_SECURE: 'false',
+    AWS_ENDPOINT_URL: 'http://127.0.0.1:1',
+    AWS_REGION: 'us-east-1',
+  });
+  handler = createRequire(import.meta.url)('../dist/api/index.js').handler;
+});
+
+/** Un evento mínimo de API Gateway REST con integración proxy. */
+function event(httpMethod: string, path: string, body?: unknown) {
+  return {
+    httpMethod,
+    path,
+    resource: '/{proxy+}',
+    headers: { 'content-type': 'application/json' },
+    multiValueHeaders: { 'content-type': ['application/json'] },
+    queryStringParameters: null,
+    multiValueQueryStringParameters: null,
+    pathParameters: null,
+    stageVariables: null,
+    body: body === undefined ? null : JSON.stringify(body),
+    isBase64Encoded: false,
+    requestContext: {
+      httpMethod,
+      path: `/dev${path}`,
+      stage: 'dev',
+      requestId: 'test',
+      identity: { sourceIp: '127.0.0.1' },
+    },
+  };
+}
+
+const context = { awsRequestId: 'test', getRemainingTimeInMillis: () => 10_000 };
+
+describe('el bundle de la API de accounts', () => {
+  it('GET /me sin cookie: 401 { code: "unauthorized" }', async () => {
+    const response = await handler(event('GET', '/me'), context);
+    expect(response.statusCode).toBe(401);
+    expect(JSON.parse(response.body)).toMatchObject({ code: 'unauthorized' });
+  });
+
+  it('POST /auth/google con {}: 400 { code: "invalid-body" }', async () => {
+    const response = await handler(event('POST', '/auth/google', {}), context);
+    expect(response.statusCode).toBe(400);
+    expect(JSON.parse(response.body)).toMatchObject({ code: 'invalid-body' });
+  });
+});
