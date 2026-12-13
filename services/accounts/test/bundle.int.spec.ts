@@ -1,5 +1,5 @@
 // Prueba el bundle ya construido (dist/api/index.js), tal como lo ejecutará Lambda: arranca Nest,
-// enruta, valida y responde los errores con su forma. No necesita LocalStack: estas dos peticiones
+// enruta, valida y responde los errores con su forma. No necesita LocalStack: estas peticiones
 // se responden antes de tocar AWS, y AWS_ENDPOINT_URL apunta a un puerto cerrado por si acaso.
 //   npm run build -w services/accounts && npx vitest run services/accounts/test/bundle.int.spec.ts
 import { createRequire } from 'node:module';
@@ -27,20 +27,21 @@ beforeAll(() => {
  * Un evento mínimo de API Gateway REST, como lo manda con nuestras rutas: "/me" llega por el
  * recurso /me, y "/auth/google" por /auth/{proxy+}, con proxy = "google".
  */
-function event(httpMethod: string, path: string, body?: unknown) {
+function event(httpMethod: string, path: string, body?: unknown, contentType = 'application/json') {
   const [, prefix, ...rest] = path.split('/');
   const proxy = rest.join('/');
+  const raw = typeof body === 'string' ? body : JSON.stringify(body);
   return {
     httpMethod,
     path,
     resource: proxy ? `/${prefix}/{proxy+}` : `/${prefix}`,
-    headers: { 'content-type': 'application/json' },
-    multiValueHeaders: { 'content-type': ['application/json'] },
+    headers: { 'content-type': contentType },
+    multiValueHeaders: { 'content-type': [contentType] },
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
     pathParameters: proxy ? { proxy } : null,
     stageVariables: null,
-    body: body === undefined ? null : JSON.stringify(body),
+    body: body === undefined ? null : raw,
     isBase64Encoded: false,
     requestContext: {
       httpMethod,
@@ -63,6 +64,20 @@ describe('el bundle de la API de accounts', () => {
 
   it('POST /auth/google con {}: 400 { code: "invalid-body" }', async () => {
     const response = await handler(event('POST', '/auth/google', {}), context);
+    expect(response.statusCode).toBe(400);
+    expect(JSON.parse(response.body)).toMatchObject({ code: 'invalid-body' });
+  });
+
+  // Login CSRF: otra web podría enviar un formulario con el token de Google del atacante y dejar
+  // al visitante dentro de la cuenta del atacante. Las APIs solo aceptan JSON.
+  it('POST /auth/google como formulario: 400 { code: "invalid-body" }', async () => {
+    const form = event(
+      'POST',
+      '/auth/google',
+      'idToken=a.b.c',
+      'application/x-www-form-urlencoded',
+    );
+    const response = await handler(form, context);
     expect(response.statusCode).toBe(400);
     expect(JSON.parse(response.body)).toMatchObject({ code: 'invalid-body' });
   });

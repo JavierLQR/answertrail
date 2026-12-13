@@ -4,6 +4,7 @@ import type { RequestListener } from 'node:http';
 import serverlessExpress from '@codegenie/serverless-express';
 import type { Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { APIGatewayProxyEvent, APIGatewayProxyResult, Handler } from 'aws-lambda';
 
 import { withFullPath } from './full-path';
@@ -20,7 +21,13 @@ export function createNestHandler(module: Type<unknown>): ApiHandler {
   let server: ApiHandler | undefined;
   return async (event, context) => {
     if (!server) {
-      const app = await NestFactory.create(module, { logger: ['error', 'warn'] });
+      // Solo JSON: Nest acepta también formularios por defecto, y un formulario lo puede enviar
+      // cualquier web sin permiso (así se haría login CSRF con el token de otra persona).
+      const app = await NestFactory.create<NestExpressApplication>(module, {
+        logger: ['error', 'warn'],
+        bodyParser: false,
+      });
+      app.useBodyParser('json');
       app.useGlobalFilters(new HttpExceptionFilter());
       await app.init();
       // El adaptador traduce el evento de API Gateway a una petición HTTP normal para Nest.
