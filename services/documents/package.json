@@ -1,0 +1,21 @@
+{
+  "name": "@answertrail/documents",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src --passWithNoTests",
+    "test:int": "vitest run --dir test",
+    "build": "node ../../scripts/build-lambdas.mjs documents"
+  },
+  "dependencies": {
+    "@answertrail/contracts": "*",
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "@aws-sdk/s3-presigned-post": "^3.1189.0",
+    "dynamodb-toolbox": "^2.11.2",
+    "ulid": "^3.0.2"
+  }
+}

@@ -1,0 +1,144 @@
+// La tabla de documents: el único sitio que conoce las claves (PK/SK) y DynamoDB. Un documento es una
+// entidad de DynamoDB-Toolbox: valida lo que se escribe y tipa lo que se lee.
+// Diseño completo en docs/design (Modelo de datos · documents).
+import { DocumentStatus } from '@answertrail/contracts';
+import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { Entity } from 'dynamodb-toolbox/entity';
+import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
+import { GetItemCommand } from 'dynamodb-toolbox/entity/actions/get';
+import { PutItemCommand } from 'dynamodb-toolbox/entity/actions/put';
+import { UpdateItemCommand } from 'dynamodb-toolbox/entity/actions/update';
+import { $remove } from 'dynamodb-toolbox/entity/actions/update/symbols';
+import { item } from 'dynamodb-toolbox/schema/item';
+import { number } from 'dynamodb-toolbox/schema/number';
+import { string } from 'dynamodb-toolbox/schema/string';
+import { Table } from 'dynamodb-toolbox/table';
+import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
+import { prefix } from 'dynamodb-toolbox/transformers/prefix';
+
+import type { DocumentRecord, DocumentRef, DocumentsStore } from '../domain/types';
+
+const PAGE_SIZE = 25;
+
+// companyId "acme" se guarda como PK "COMPANY#acme" y documentId como SK "DOC#d_…"; al leer vuelven
+// a ser "acme" y "d_…". El nombre de la entidad va en "type", como dice el diseño.
+const documentSchema = item({
+  companyId: string().key().savedAs('PK').transform(prefix('COMPANY')),
+  documentId: string().key().savedAs('SK').transform(prefix('DOC')),
+  fileName: string(),
+  size: number(),
+  status: string().enum(...DocumentStatus.options),
+  pages: number().optional(),
+  failureReason: string().optional(),
+  uploadedBy: string(),
+  correlationId: string(),
+  createdAt: string(),
+  expiresAt: number().optional(),
+});
+
+const documentsTable = (name: string, documentClient: DynamoDBDocumentClient) =>
+  new Table({
+    name,
+    documentClient,
+    partitionKey: { name: 'PK', type: 'string' },
+    sortKey: { name: 'SK', type: 'string' },
+    entityAttributeSavedAs: 'type',
+  });
+
+// Que falle la condición de una escritura no es un error: el documento no estaba como se esperaba.
+const isConditionFailure = (error: unknown) =>
+  error instanceof Error && error.name === 'ConditionalCheckFailedException';
+
+async function ifConditionHolds(write: Promise<unknown>): Promise<boolean> {
+  try {
+    await write;
+    return true;
+  } catch (error) {
+    if (isConditionFailure(error)) return false;
+    throw error;
+  }
+}
+
+export function createDocumentsStore(
+  doc: DynamoDBDocumentClient,
+  tableName: string,
+): DocumentsStore {
+  const table = documentsTable(tableName, doc);
+  const Document = new Entity({
+    name: 'document',
+    table,
+    timestamps: false,
+    schema: documentSchema,
+  });
+
+  return {
+    async createDocument(record: DocumentRecord): Promise<void> {
+      await Document.build(PutItemCommand).item(record).send();
+    },
+
+    async getDocument(ref: DocumentRef): Promise<DocumentRecord | undefined> {
+      return (await Document.build(GetItemCommand).key(ref).send()).Item;
+    },
+
+    async listDocuments(companyId: string, cursor?: string) {
+      const partition = `COMPANY#${companyId}`;
+      const { Items = [] } = await table
+        .build(QueryCommand)
+        .entities(Document)
+        .query({ partition, range: { beginsWith: 'DOC#' } })
+        .options({
+          reverse: true,
+          limit: PAGE_SIZE + 1, // uno de más: así se sabe si hay otra página
+          // El cursor solo dice dónde empezar dentro de la empresa de quien pregunta.
+          exclusiveStartKey: cursor ? { PK: partition, SK: `DOC#${cursor}` } : undefined,
+        })
+        .send();
+      const items = Items.slice(0, PAGE_SIZE);
+      const last = items.at(-1);
+      return { items, nextCursor: Items.length > PAGE_SIZE && last ? last.documentId : null };
+    },
+
+    removeDocument(ref: DocumentRef): Promise<boolean> {
+      return ifConditionHolds(
+        Document.build(DeleteItemCommand)
+          .key(ref)
+          .options({ condition: { attr: 'documentId', exists: true } })
+          .send(),
+      );
+    },
+
+    async claimDocument(ref: DocumentRef): Promise<DocumentRecord | undefined> {
+      try {
+        const { Attributes } = await Document.build(UpdateItemCommand)
+          .item({ ...ref, status: 'EXTRACTING', expiresAt: $remove() })
+          .options({
+            condition: { attr: 'status', in: ['PENDING', 'EXTRACTING'] },
+            returnValues: 'ALL_NEW',
+          })
+          .send();
+        return Attributes;
+      } catch (error) {
+        if (isConditionFailure(error)) return undefined;
+        throw error;
+      }
+    },
+
+    finishExtraction(ref: DocumentRef, pages: number): Promise<boolean> {
+      return ifConditionHolds(
+        Document.build(UpdateItemCommand)
+          .item({ ...ref, status: 'INDEXING', pages })
+          .options({ condition: { attr: 'status', eq: 'EXTRACTING' } })
+          .send(),
+      );
+    },
+
+    failExtraction(ref: DocumentRef, reason: string): Promise<boolean> {
+      return ifConditionHolds(
+        Document.build(UpdateItemCommand)
+          .item({ ...ref, status: 'FAILED', failureReason: reason })
+          .options({ condition: { attr: 'status', eq: 'EXTRACTING' } })
+          .send(),
+      );
+    },
+  };
+}

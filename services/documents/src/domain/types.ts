@@ -1,0 +1,45 @@
+// Los tipos de documents y lo que la lógica necesita de fuera: la tabla y los archivos. La lógica
+// recibe estas interfaces; el almacén (store/) las implementa con DynamoDB y S3, y los tests con
+// memoria.
+import type { DocumentStatus, DocumentText, UploadTicket } from '@answertrail/contracts';
+
+export type DocumentRef = { companyId: string; documentId: string };
+
+export type DocumentRecord = DocumentRef & {
+  fileName: string;
+  size: number;
+  status: DocumentStatus;
+  pages?: number;
+  failureReason?: string;
+  uploadedBy: string;
+  correlationId: string;
+  createdAt: string;
+  /** Solo mientras está en PENDING: si el PDF nunca llega, el TTL lo borra (segundos epoch). */
+  expiresAt?: number;
+};
+
+export interface DocumentsStore {
+  createDocument(record: DocumentRecord): Promise<void>;
+  getDocument(ref: DocumentRef): Promise<DocumentRecord | undefined>;
+  /** De 25 en 25, del más nuevo al más viejo. `cursor` es el id del último de la página anterior. */
+  listDocuments(
+    companyId: string,
+    cursor?: string,
+  ): Promise<{ items: DocumentRecord[]; nextCursor: string | null }>;
+  /** false si no existía. */
+  removeDocument(ref: DocumentRef): Promise<boolean>;
+  /** PENDING o EXTRACTING → EXTRACTING, sin caducidad. undefined si no estaba en esos estados. */
+  claimDocument(ref: DocumentRef): Promise<DocumentRecord | undefined>;
+  /** EXTRACTING → INDEXING. false si ya no estaba en EXTRACTING. */
+  finishExtraction(ref: DocumentRef, pages: number): Promise<boolean>;
+  /** EXTRACTING → FAILED con su motivo. false si ya no estaba en EXTRACTING. */
+  failExtraction(ref: DocumentRef, reason: string): Promise<boolean>;
+}
+
+export interface DocumentFiles {
+  /** El permiso para subir el PDF directo a S3 (POST de formulario), con su tamaño exacto. */
+  presignUpload(key: string, size: number): Promise<UploadTicket['upload']>;
+  readFile(key: string): Promise<Uint8Array>;
+  writeText(key: string, text: DocumentText): Promise<void>;
+  removeFiles(keys: string[]): Promise<void>;
+}
