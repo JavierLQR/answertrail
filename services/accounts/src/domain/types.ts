@@ -2,7 +2,7 @@ import type { Principal } from '@answertrail/auth';
 import type { Role } from '@answertrail/contracts';
 
 /** Lo que Google confirma de la persona que entra. */
-type GoogleIdentity = { email: string; emailVerified: boolean; name: string };
+export type GoogleIdentity = { email: string; emailVerified: boolean; name: string };
 
 /** La ficha de búsqueda por email: a qué empresa y a qué usuario pertenece. */
 export type EmailRecord = { companyId: string; userId: string };
