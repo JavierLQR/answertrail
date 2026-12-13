@@ -3,7 +3,9 @@
 import { readdirSync } from 'node:fs';
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
-import { createNodeResolver, importX } from 'eslint-plugin-import-x';
+import nextVitals from 'eslint-config-next/core-web-vitals';
+import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript';
+import { importX } from 'eslint-plugin-import-x';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -43,11 +45,27 @@ export default defineConfig(
   {
     plugins: { 'import-x': importX },
     settings: {
+      // El resolver de TypeScript entiende los alias (@/features/…) de cada tsconfig: sin él, una
+      // importación por alias entre features se colaría.
       'import-x/resolver-next': [
-        createNodeResolver({ extensions: ['.ts', '.tsx', '.js', '.mjs'] }),
+        createTypeScriptImportResolver({
+          noWarnOnMultipleProjects: true,
+          project: [
+            'tsconfig.base.json',
+            'packages/*/tsconfig.json',
+            'services/*/tsconfig.json',
+            'web/tsconfig.json',
+          ],
+        }),
       ],
     },
     // La regla no admite una lista vacía: sin servicios ni features no hay fronteras que vigilar.
     rules: zones.length > 0 ? { 'import-x/no-restricted-paths': ['error', { zones }] } : {},
   },
+  // Las reglas de Next (React, hooks, accesibilidad) solo para la web.
+  ...nextVitals.map((config) => ({
+    ...config,
+    files: ['web/**/*.{ts,tsx}'],
+    settings: { ...config.settings, next: { rootDir: 'web' } },
+  })),
 );

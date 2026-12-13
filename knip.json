@@ -1,6 +1,13 @@
 {
   "workspaces": {
-    ".": { "entry": ["scripts/*.mjs"] },
-    "services/*": { "entry": ["src/handlers/*.ts", "scripts/*.ts", "test/**/*.ts"] }
+    ".": {
+      "entry": ["scripts/*.mjs"]
+    },
+    "services/*": {
+      "entry": ["src/handlers/*.ts", "scripts/*.ts", "test/**/*.ts"]
+    },
+    "web": {
+      "entry": ["src/components/ui/*.tsx"]
+    }
   }
 }
