@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode, useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { UnauthorizedError } from '@/lib/api';
 
 import { useMe } from '../hooks/use-me';
@@ -31,23 +32,48 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
 
   if (isPending || signedOut) {
-    return <p className="p-6 text-sm text-muted-foreground">Cargando…</p>;
+    // Mientras carga, el mismo marco con bloques grises: al llegar los datos no salta nada.
+    return (
+      <Shell
+        user={
+          <>
+            <Skeleton className="h-4 w-36" />
+            <Skeleton className="h-7 w-28" />
+          </>
+        }
+      >
+        <Skeleton className="h-8 w-64" />
+      </Shell>
+    );
   }
   if (!me) {
     return <p className="p-6 text-sm">No pudimos cargar tu sesión. Recarga la página.</p>;
   }
   return (
-    <div className="min-h-screen">
-      <header className="flex items-center justify-between border-b px-6 py-3">
-        <span className="font-semibold">AnswerTrail</span>
-        <div className="flex items-center gap-3 text-sm">
+    <Shell
+      user={
+        <>
           <span>
             {me.name} · {me.companyName}
           </span>
           <Button variant="outline" size="sm" onClick={signOut}>
             Cerrar sesión
           </Button>
-        </div>
+        </>
+      }
+    >
+      {children}
+    </Shell>
+  );
+}
+
+/** El marco de las páginas privadas: cabecera con la marca y, a la derecha, quién eres. */
+function Shell({ user, children }: { user: ReactNode; children: ReactNode }) {
+  return (
+    <div className="min-h-screen">
+      <header className="flex items-center justify-between border-b px-6 py-3">
+        <span className="font-semibold">AnswerTrail</span>
+        <div className="flex items-center gap-3 text-sm">{user}</div>
       </header>
       <main className="p-6">{children}</main>
     </div>
