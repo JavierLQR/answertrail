@@ -4,13 +4,20 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./bus": "./src/bus/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --dir src --passWithNoTests"
   },
   "dependencies": {
+    "@answertrail/lambda": "*",
+    "@aws-sdk/client-eventbridge": "^3.1189.0",
+    "@aws-sdk/util-dynamodb": "^3.996.10",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.165"
   }
 }
