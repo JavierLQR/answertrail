@@ -8,3 +8,6 @@ export const DocumentsApiConfig = z.object({
   /** La dirección de S3 que ve el navegador. En LocalStack, la de tu máquina; en AWS, ninguna. */
   UPLOADS_ENDPOINT: z.url().optional(),
 });
+
+/** El extractor: la tabla y el bucket. */
+export const ExtractorConfig = z.object({ TABLE_NAME: z.string(), BUCKET_NAME: z.string() });

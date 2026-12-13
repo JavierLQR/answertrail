@@ -47,6 +47,13 @@ export type DocumentsDeps = Pick<
     now(): Date;
   };
 
+/** Lo que necesita el extractor: reclamar, leer, guardar el texto y cerrar el documento. */
+export type ExtractorDeps = Pick<
+  DocumentsStore,
+  'claimDocument' | 'getDocument' | 'finishExtraction' | 'failExtraction'
+> &
+  Pick<DocumentFiles, 'readFile' | 'writeText' | 'removeFiles'>;
+
 export interface DocumentFiles {
   /** El permiso para subir el PDF directo a S3 (POST de formulario), con su tamaño exacto. */
   presignUpload(key: string, size: number): Promise<UploadTicket['upload']>;

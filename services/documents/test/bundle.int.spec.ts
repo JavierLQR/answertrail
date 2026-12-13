@@ -2,6 +2,7 @@
 // necesita LocalStack: estas peticiones se responden antes de tocar AWS, y AWS_ENDPOINT_URL apunta a
 // un puerto cerrado por si acaso.
 //   npm run build -w services/documents && npx vitest run services/documents/test/bundle.int.spec.ts
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -52,5 +53,13 @@ describe('el bundle de la API de documents', () => {
     const response = await handler(event('GET', '/documents'), context);
     expect(response.statusCode).toBe(401);
     expect(JSON.parse(response.body)).toMatchObject({ code: 'unauthorized' });
+  });
+});
+
+describe('los bundles de los workers de documents', () => {
+  // Solo la API usa Nest: si un worker lo arrastra, pesa megas de más y arranca más lento.
+  it.each(['extractor'])('el %s no lleva Nest dentro', (name) => {
+    const bundle = readFileSync(new URL(`../dist/${name}/index.js`, import.meta.url), 'utf8');
+    expect(bundle).not.toContain('NestFactory');
   });
 });
