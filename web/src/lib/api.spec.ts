@@ -96,4 +96,45 @@ describe('api', () => {
     });
     expect(calls).toEqual(['/api/auth/google']);
   });
+
+  it('dos pestañas con 401 a la vez → refrescan por turnos, nunca a la vez', async () => {
+    // Cada pestaña tiene su propia copia del módulo; lo único que comparten es el navegador:
+    // sus cookies y navigator.locks (aquí, un candado de mentira que encola las llamadas).
+    let queue: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, run: () => Promise<unknown>) => {
+          const turn = queue.then(run);
+          queue = turn.catch(() => undefined);
+          return turn;
+        },
+      },
+    });
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const refresh = async () => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      inFlight -= 1;
+      return reply(204);
+    };
+    fakeFetch({
+      '/api/me': [
+        () => reply(401, { code: 'invalid-token', message: '' }),
+        () => reply(401, { code: 'invalid-token', message: '' }),
+        () => reply(200, { name: 'Ana' }),
+        () => reply(200, { name: 'Ana' }),
+      ],
+      '/api/auth/refresh': [refresh, refresh],
+    });
+    vi.resetModules();
+    const tabA = await import('./api');
+    vi.resetModules();
+    const tabB = await import('./api');
+    await expect(
+      Promise.all([tabA.api('/me', { schema: Me }), tabB.api('/me', { schema: Me })]),
+    ).resolves.toEqual([{ name: 'Ana' }, { name: 'Ana' }]);
+    expect(maxInFlight).toBe(1);
+  });
 });

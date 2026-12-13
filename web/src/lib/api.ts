@@ -34,13 +34,20 @@ type Options<T> = {
 // mismo refresco: con dos refrescos, el segundo usaría un token ya gastado y cerraría la sesión.
 let refreshing: Promise<boolean> | null = null;
 
-function refreshOnce(): Promise<boolean> {
-  refreshing ??= fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' })
+const refresh = () =>
+  fetch(`${API_BASE}/auth/refresh`, { method: 'POST', credentials: 'include' })
     .then((response) => response.ok)
-    .catch(() => false)
-    .finally(() => {
-      refreshing = null;
-    });
+    .catch(() => false);
+
+// Entre pestañas no hay variable compartida: navigator.locks las pone en fila, y la segunda refresca
+// con la cookie nueva que dejó la primera. Sin locks (http que no sea localhost) queda solo lo de arriba.
+const refreshInTurn = async (): Promise<boolean> =>
+  'locks' in navigator ? navigator.locks.request('answertrail-refresh', refresh) : refresh();
+
+function refreshOnce(): Promise<boolean> {
+  refreshing ??= refreshInTurn().finally(() => {
+    refreshing = null;
+  });
   return refreshing;
 }
 
