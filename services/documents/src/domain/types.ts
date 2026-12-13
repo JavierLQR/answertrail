@@ -36,6 +36,17 @@ export interface DocumentsStore {
   failExtraction(ref: DocumentRef, reason: string): Promise<boolean>;
 }
 
+/** Lo que necesita la API: la tabla, los archivos, y de dónde salen los ids y la hora. */
+export type DocumentsDeps = Pick<
+  DocumentsStore,
+  'createDocument' | 'getDocument' | 'listDocuments' | 'removeDocument'
+> &
+  Pick<DocumentFiles, 'presignUpload' | 'removeFiles'> & {
+    newDocumentId(): string;
+    newCorrelationId(): string;
+    now(): Date;
+  };
+
 export interface DocumentFiles {
   /** El permiso para subir el PDF directo a S3 (POST de formulario), con su tamaño exacto. */
   presignUpload(key: string, size: number): Promise<UploadTicket['upload']>;

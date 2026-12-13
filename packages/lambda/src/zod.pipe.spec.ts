@@ -21,4 +21,13 @@ describe('ZodPipe', () => {
       expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'invalid-body' });
     }
   });
+
+  it('usa el code que se le da (una query o un parámetro no son el body)', () => {
+    try {
+      new ZodPipe(z.string(), 'invalid-id').transform(1);
+      expect.unreachable('debía rechazar');
+    } catch (error) {
+      expect((error as BadRequestException).getResponse()).toMatchObject({ code: 'invalid-id' });
+    }
+  });
 });
