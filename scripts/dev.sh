@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Levanta AnswerTrail en tu máquina, de cero o encima de lo que ya hay: LocalStack, las claves JWT,
+# la infra compartida y accounts. Al final te dice cómo entrar en la web.
+#   bash scripts/dev.sh        (entorno dev)
+# Usa tu LocalStack (puerto 4566). Si el del importador está en marcha, páralo antes: usan el mismo
+# puerto.
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+ENV=${1:-dev}
+check_env "$ENV"
+cd "$ROOT"
+
+docker compose up -d --wait
+bash scripts/secrets.sh "$ENV"
+bash scripts/deploy.sh shared "$ENV"
+bash scripts/deploy.sh accounts "$ENV"
+
+cat <<EOF
+
+Listo. Ahora:
+  1. Crea tu empresa, con el email con el que entrarás en Google:
+     bash scripts/create-company.sh $ENV <id> "<empresa>" <tu email> "<tu nombre>"
+  2. Arranca la web y abre http://localhost:3000:
+     bash scripts/web-dev.sh $ENV
+EOF
