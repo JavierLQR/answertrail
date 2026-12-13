@@ -18,8 +18,9 @@ fi
 LOCALSTACK_URL=${shell_localstack_url:-${LOCALSTACK_URL:-http://localhost:4566}}
 export LOCALSTACK_URL
 
-# Credenciales de mentira: LocalStack las pide pero no las comprueba.
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+# Credenciales de mentira: LocalStack las pide pero no las comprueba. La región va dos veces: el CLI
+# lee AWS_DEFAULT_REGION y la SDK de JS (create-company, tests) lee AWS_REGION.
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_REGION=us-east-1
 # Dónde guarda Terraform el state (el backend S3 lee esta variable) y a qué LocalStack habla.
 export AWS_ENDPOINT_URL_S3=$LOCALSTACK_URL
 export TF_VAR_localstack_url=$LOCALSTACK_URL
