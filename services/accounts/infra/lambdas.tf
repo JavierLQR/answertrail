@@ -36,7 +36,6 @@ module "api" {
         "dynamodb:GetItem",
         "dynamodb:PutItem",
         "dynamodb:DeleteItem",
-        "dynamodb:BatchGetItem",
       ]
       resources = [aws_dynamodb_table.accounts.arn]
     },

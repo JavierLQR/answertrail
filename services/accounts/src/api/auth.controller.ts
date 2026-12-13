@@ -1,6 +1,7 @@
 import { readCookie, REFRESH_COOKIE } from '@answertrail/auth';
 import { GoogleLoginBody } from '@answertrail/contracts';
-import { HttpError, ZodPipe } from '@answertrail/lambda';
+import { HttpError } from '@answertrail/lambda';
+import { ZodPipe } from '@answertrail/lambda/nest';
 import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
 
 import { loginWithGoogle } from '../domain/login';

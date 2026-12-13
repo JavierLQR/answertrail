@@ -2,6 +2,7 @@
 // enruta, valida y responde los errores con su forma. No necesita LocalStack: estas peticiones
 // se responden antes de tocar AWS, y AWS_ENDPOINT_URL apunta a un puerto cerrado por si acaso.
 //   npm run build -w services/accounts && npx vitest run services/accounts/test/bundle.int.spec.ts
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -80,5 +81,13 @@ describe('el bundle de la API de accounts', () => {
     const response = await handler(form, context);
     expect(response.statusCode).toBe(400);
     expect(JSON.parse(response.body)).toMatchObject({ code: 'invalid-body' });
+  });
+});
+
+describe('el bundle del authorizer de accounts', () => {
+  it('el authorizer no lleva Nest dentro', () => {
+    // Solo verifica un JWT: Nest y Express no pintan nada ahí (antes pesaba 5,3 MB por ellos).
+    const bundle = readFileSync(new URL('../dist/authorizer/index.js', import.meta.url), 'utf8');
+    expect(bundle).not.toContain('NestFactory');
   });
 });

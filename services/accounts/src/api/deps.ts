@@ -2,7 +2,7 @@
 // controllers piden aquí lo que necesitan en vez de recibirlo por el constructor.
 import { randomBytes } from 'node:crypto';
 import { createAccessTokenSigner, createAccessTokenVerifier, type Verify } from '@answertrail/auth';
-import { awsClientConfig, getParameter, loadConfig } from '@answertrail/lambda';
+import { awsClientConfig, getParameter, lazy, loadConfig } from '@answertrail/lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 
@@ -14,16 +14,8 @@ import type { CookieOptions } from './cookies';
 
 type ApiDeps = Deps & { verifyAccessToken: Verify; cookieOptions: CookieOptions };
 
-let deps: Promise<ApiDeps> | undefined;
-
-/** Todo lo que necesita la API, construido una sola vez por contenedor de Lambda. */
-export function getDeps(): Promise<ApiDeps> {
-  if (!deps) {
-    deps = build();
-    deps.catch(() => (deps = undefined)); // si falla (SSM caído…), la siguiente petición reintenta
-  }
-  return deps;
-}
+/** Todo lo que necesita la API, construido una sola vez por contenedor (si falla, se reintenta). */
+export const getDeps = lazy(build);
 
 async function build(): Promise<ApiDeps> {
   const config = loadConfig(AccountsConfig);

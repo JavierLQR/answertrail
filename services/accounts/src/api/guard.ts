@@ -1,4 +1,4 @@
-import { createJwtGuard } from '@answertrail/auth';
+import { createJwtGuard } from '@answertrail/auth/nest';
 
 import { getDeps } from './deps';
 

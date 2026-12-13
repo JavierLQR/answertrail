@@ -1,4 +1,5 @@
-import { CurrentUser, type Principal } from '@answertrail/auth';
+import type { Principal } from '@answertrail/auth';
+import { CurrentUser } from '@answertrail/auth/nest';
 import type { MeResponse } from '@answertrail/contracts';
 import { Controller, Get, UseGuards } from '@nestjs/common';
 
