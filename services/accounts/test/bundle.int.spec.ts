@@ -23,17 +23,22 @@ beforeAll(() => {
   handler = createRequire(import.meta.url)('../dist/api/index.js').handler;
 });
 
-/** Un evento mínimo de API Gateway REST con integración proxy. */
+/**
+ * Un evento mínimo de API Gateway REST, como lo manda con nuestras rutas: "/me" llega por el
+ * recurso /me, y "/auth/google" por /auth/{proxy+}, con proxy = "google".
+ */
 function event(httpMethod: string, path: string, body?: unknown) {
+  const [, prefix, ...rest] = path.split('/');
+  const proxy = rest.join('/');
   return {
     httpMethod,
     path,
-    resource: '/{proxy+}',
+    resource: proxy ? `/${prefix}/{proxy+}` : `/${prefix}`,
     headers: { 'content-type': 'application/json' },
     multiValueHeaders: { 'content-type': ['application/json'] },
     queryStringParameters: null,
     multiValueQueryStringParameters: null,
-    pathParameters: null,
+    pathParameters: proxy ? { proxy } : null,
     stageVariables: null,
     body: body === undefined ? null : JSON.stringify(body),
     isBase64Encoded: false,

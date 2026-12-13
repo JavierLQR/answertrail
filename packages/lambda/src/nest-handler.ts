@@ -6,6 +6,7 @@ import type { Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { APIGatewayProxyEvent, APIGatewayProxyResult, Handler } from 'aws-lambda';
 
+import { withFullPath } from './full-path';
 import { HttpExceptionFilter } from './http-exception.filter';
 
 type ApiHandler = Handler<APIGatewayProxyEvent, APIGatewayProxyResult>;
@@ -27,6 +28,6 @@ export function createNestHandler(module: Type<unknown>): ApiHandler {
         app: app.getHttpAdapter().getInstance() as RequestListener,
       });
     }
-    return server(event, context, () => undefined) as Promise<APIGatewayProxyResult>;
+    return server(withFullPath(event), context, () => undefined) as Promise<APIGatewayProxyResult>;
   };
 }
