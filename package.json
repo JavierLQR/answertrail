@@ -15,6 +15,7 @@
     "web": "bash scripts/web-dev.sh",
     "deploy": "bash scripts/deploy.sh",
     "company": "bash scripts/create-company.sh",
+    "test:int": "bash scripts/test-int.sh",
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",

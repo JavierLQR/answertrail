@@ -33,9 +33,8 @@ solo stack: `npm run deploy -- accounts dev` (o `shared`).
 
 **Comprobar el código:**
 - `npm run check`: formato, lint, tipos, tests, Knip y jscpd.
-- Contra LocalStack:
-  `LOCALSTACK_URL=http://localhost:4566 API_BASE=<api_url> npm run test:int -w services/accounts`.
-  La URL sale de `terraform -chdir=infra/shared output -raw api_url`.
+- `npm run test:int -- accounts`: los tests de integración contra tu LocalStack ya desplegado. Al
+  terminar borran lo que crearon.
 
 ## Arquitectura
 
