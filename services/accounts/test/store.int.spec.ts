@@ -91,6 +91,48 @@ describe('el almacén de accounts', () => {
     await expect(store.getRefresh('new-2b')).resolves.toBeUndefined();
   });
 
+  it('las fichas guardan lo del diseño y nada más: claves, type y sus datos', async () => {
+    // Así las fichas que ya existen se siguen leyendo, y las nuevas son iguales a las de antes.
+    const { userId } = await store.createCompany({
+      companyId: 'delta',
+      companyName: 'Delta',
+      adminEmail: 'dora@delta.com',
+      adminName: 'Dora',
+    });
+    await store.saveRefresh('shape', record);
+    const raw = async (PK: string, SK: string) =>
+      (await doc.send(new GetCommand({ TableName: tableName, Key: { PK, SK } }))).Item;
+    expect(await raw('COMPANY#delta', 'PROFILE')).toEqual({
+      PK: 'COMPANY#delta',
+      SK: 'PROFILE',
+      type: 'company',
+      name: 'Delta',
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+    });
+    expect(await raw('COMPANY#delta', `USER#${userId}`)).toEqual({
+      PK: 'COMPANY#delta',
+      SK: `USER#${userId}`,
+      type: 'user',
+      email: 'dora@delta.com',
+      name: 'Dora',
+      role: 'admin',
+    });
+    expect(await raw('EMAIL#dora@delta.com', 'EMAIL')).toEqual({
+      PK: 'EMAIL#dora@delta.com',
+      SK: 'EMAIL',
+      type: 'email',
+      companyId: 'delta',
+      userId,
+      role: 'admin',
+    });
+    expect(await raw('REFRESH#shape', 'REFRESH')).toEqual({
+      PK: 'REFRESH#shape',
+      SK: 'REFRESH',
+      type: 'refresh',
+      ...record,
+    });
+  });
+
   it('deleteRefresh se puede repetir', async () => {
     await store.saveRefresh('gone', record);
     await store.deleteRefresh('gone');

@@ -722,7 +722,7 @@ Pendiente: se diseña al llegar a cada fase.
 | Entrada | Un API Gateway REST + authorizer · guard JWT en cada API |
 | Backend | NestJS 11 para las APIs (`@codegenie/serverless-express`, validación con zod) · TypeScript puro para los workers |
 | Eventos | EventBridge · SQS + DLQ por consumidor · relay con DynamoDB Streams · SNS para alarmas · zod |
-| Datos | DynamoDB, una tabla por servicio · S3 · SSM |
+| Datos | DynamoDB, una tabla por servicio, con DynamoDB-Toolbox (decidido con el usuario el 2026-12-13) · S3 · SSM |
 | IA | LangChain.js + LangGraph.js · Gemini (`@langchain/google`) · Pinecone (`@langchain/pinecone`) |
 | Archivos | `unpdf` · `exceljs` |
 | Correos y pagos | Brevo · Stripe (modo test) |

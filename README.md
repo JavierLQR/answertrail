@@ -86,7 +86,7 @@ solo stack: `npm run deploy -- accounts dev` (o `shared`).
 | APIs | NestJS 11 en Lambda, detrás de un API Gateway REST |
 | Workers | Handlers de TypeScript puro |
 | Eventos | EventBridge, SQS + DLQ, DynamoDB Streams (outbox), contratos con zod |
-| Datos | DynamoDB (una tabla por servicio), S3, SSM Parameter Store |
+| Datos | DynamoDB (una tabla por servicio, con DynamoDB-Toolbox), S3, SSM Parameter Store |
 | IA | LangChain.js, LangGraph.js, Gemini, Pinecone |
 | Auth | Google + JWT propio (`jose`) en cookie `HttpOnly` |
 | Tiempo real | Pusher Channels |
