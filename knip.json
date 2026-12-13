@@ -1,0 +1,6 @@
+{
+  "workspaces": {
+    ".": { "entry": ["scripts/*.mjs"] },
+    "services/*": { "entry": ["src/handlers/*.ts", "scripts/*.ts", "test/**/*.ts"] }
+  }
+}

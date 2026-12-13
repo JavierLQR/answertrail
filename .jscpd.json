@@ -1,0 +1,17 @@
+{
+  "path": ["."],
+  "pattern": "**/*.{ts,tsx}",
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/.next/**",
+    "**/out/**",
+    "**/*.spec.ts",
+    "**/test/**"
+  ],
+  "minLines": 8,
+  "minTokens": 60,
+  "gitignore": true,
+  "reporters": ["console"],
+  "exitCode": 1
+}

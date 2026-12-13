@@ -1,0 +1,9 @@
+# Los documentos tienen su propio formato; Prettier solo toca el código y la configuración.
+docs/
+*.md
+package-lock.json
+**/dist
+**/.next
+**/out
+**/.terraform
+**/.build

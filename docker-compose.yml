@@ -1,0 +1,15 @@
+name: answertrail # nombre fijo; el ensayo usa otro con "-p answertrail-rehearsal"
+
+services:
+  localstack:
+    image: localstack/localstack:2026.11.1
+    ports:
+      # Solo accesible desde tu máquina. El puerto se puede cambiar (el ensayo usa el 4567).
+      - '127.0.0.1:${LOCALSTACK_PORT:-4566}:4566'
+    environment:
+      # El token nunca se escribe aquí: en local sale de .env y en GitHub, de los secretos del repo.
+      LOCALSTACK_AUTH_TOKEN: ${LOCALSTACK_AUTH_TOKEN:?falta LOCALSTACK_AUTH_TOKEN en .env}
+    volumes:
+      # LocalStack lanza cada Lambda en su propio contenedor, y para eso necesita hablar con Docker.
+      - /var/run/docker.sock:/var/run/docker.sock
+    # Sin healthcheck propio: la imagen ya trae uno, y es el que usa "docker compose up --wait".

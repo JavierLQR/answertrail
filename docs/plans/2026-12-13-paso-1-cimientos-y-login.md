@@ -143,7 +143,7 @@ LocalStack o el bundle construido.
 
 ---
 
-### Tarea 1: el repo y sus guardias de calidad
+### Task 1: el repo y sus guardias de calidad
 
 **Archivos:**
 - Crear: `package.json`, `tsconfig.base.json`, `eslint.config.mjs`, `.prettierrc.json`,
@@ -305,7 +305,7 @@ git commit -m "Set up the monorepo and its quality checks" \
 
 ---
 
-### Tarea 2: `packages/contracts` y `packages/lambda`
+### Task 2: `packages/contracts` y `packages/lambda`
 
 **Archivos:**
 - Crear:
@@ -407,7 +407,7 @@ git commit -m "Add the contracts and Lambda runtime packages" \
 
 ---
 
-### Tarea 3: `packages/auth`
+### Task 3: `packages/auth`
 
 **Archivos:**
 - Crear:
@@ -515,7 +515,7 @@ git commit -m "Add the auth package" \
 
 ---
 
-### Tarea 4: el dominio de `accounts` (lógica pura)
+### Task 4: el dominio de `accounts` (lógica pura)
 
 **Archivos:**
 - Crear:
@@ -641,7 +641,7 @@ git commit -m "Add the accounts domain: login, refresh, logout and me" \
 
 ---
 
-### Tarea 5: el almacén de `accounts`, el verificador de Google y `create-company`
+### Task 5: el almacén de `accounts`, el verificador de Google y `create-company`
 
 **Archivos:**
 - Crear:
@@ -733,7 +733,7 @@ git commit -m "Store accounts data in DynamoDB" \
 
 ---
 
-### Tarea 6: la API y el authorizer de `accounts` en Lambda, y el empaquetado
+### Task 6: la API y el authorizer de `accounts` en Lambda, y el empaquetado
 
 **Archivos:**
 - Crear:
@@ -822,7 +822,7 @@ git commit -m "Serve the accounts API and authorizer from Lambda" \
 
 ---
 
-### Tarea 7: Terraform y scripts (el módulo `lambda`, `infra/shared` y la infra de `accounts`)
+### Task 7: Terraform y scripts (el módulo `lambda`, `infra/shared` y la infra de `accounts`)
 
 **Archivos:**
 - Crear:
@@ -982,7 +982,7 @@ git commit -m "Deploy accounts behind the shared API Gateway" \
 
 ---
 
-### Tarea 8: pruebas de integración de la API (cookies y refresh a través de API Gateway)
+### Task 8: pruebas de integración de la API (cookies y refresh a través de API Gateway)
 
 **Archivos:**
 - Test: `services/accounts/test/api.int.spec.ts`
@@ -1039,7 +1039,7 @@ git commit -m "Test cookies and refresh through API Gateway" \
 
 ---
 
-### Tarea 9: la web (login con Google, sesión y proxy)
+### Task 9: la web (login con Google, sesión y proxy)
 
 **Archivos:**
 - Crear:
@@ -1159,7 +1159,7 @@ git commit -m "Add the web login with Google" \
 
 ---
 
-### Tarea 10: el CI
+### Task 10: el CI
 
 **Archivos:**
 - Crear: `.github/workflows/{repo.yml,ci-service.yml,accounts.yml,shared.yml,web.yml}`
@@ -1209,7 +1209,7 @@ git commit -m "Run the quality checks and builds in CI" \
 
 ---
 
-### Tarea 11: cerrar el paso (README, ADRs, apagar el ensayo y entregar)
+### Task 11: cerrar el paso (README, ADRs, apagar el ensayo y entregar)
 
 **Archivos:**
 - Modificar: `README.md`. Se añade la sección "Arrancar en local" y se cambia el "Estado" a "fase
