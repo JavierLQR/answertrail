@@ -1,0 +1,94 @@
+# AnswerTrail
+
+Responde cuestionarios de seguridad con evidencia. Una empresa sube sus documentos de seguridad
+(PDF) y el cuestionario que le manda un cliente (Excel o CSV). La IA responde cada pregunta citando
+documento y página, y marca "a revisar" las que no puede respaldar, en vez de inventar. Una persona
+revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
+
+Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
+corre en LocalStack.
+
+> **Estado:** en diseño. El diseño completo está en
+> [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md). El código llega
+> con la fase 1.
+
+## Arquitectura
+
+![Arquitectura de AnswerTrail, fase 1](docs/architecture/architecture.svg)
+
+1. **Entrar.** La web obtiene un token de Google y lo envía a `accounts`. `accounts` comprueba que
+   el email es de un usuario o de una invitación, y responde con dos cookies `HttpOnly`: un JWT de
+   15 minutos con la empresa y el rol, y un refresh token que se rota en cada uso.
+2. **Subir un documento.** El PDF sube directo a S3 con una URL prefirmada. El `extractor` saca el
+   texto página por página, y el `relay` lo anuncia en EventBridge desde el stream de DynamoDB
+   (patrón outbox).
+3. **Indexar.** `answering/indexer` corta el texto en trozos, genera los embeddings con Gemini y
+   los guarda en Pinecone, en el namespace de la empresa.
+4. **Subir un cuestionario.** El `parser` lee las preguntas del Excel y publica una
+   `QuestionReceived` por cada pregunta.
+5. **Responder.** `answering/answerer` saca las preguntas de su cola SQS y las resuelve con un grafo
+   de LangGraph: buscar → evaluar → reformular o responder → revisar. Publica `QuestionAnswered`, y
+   `questionnaires` guarda la respuesta y suma 1 al contador en una transacción.
+6. **En vivo.** `notifications/live` reenvía el avance a Pusher, y la web llena las filas y las
+   barras de progreso sin preguntar.
+7. **Aprobar.** Cuando una persona aprueba, `notifications/sender` envía un webhook firmado al
+   sistema de la empresa ([acme-webhooks](#repos-relacionados) hace de cliente).
+
+## Microservicios
+
+| Servicio | Fase | Es dueño de |
+|---|---|---|
+| `accounts` | 1 | empresas, usuarios, invitaciones, llaves de API y login |
+| `documents` | 1 | los PDF y su texto |
+| `questionnaires` | 1 | cuestionarios, respuestas y exportaciones |
+| `answering` | 1 | el índice en Pinecone y la IA (LangChain + LangGraph) |
+| `notifications` | 1 | webhooks y avisos en vivo |
+| `emails` | 2 | correos con Brevo |
+| `usage` | 3 | cuotas por plan y coste estimado |
+| `billing` | 3 | suscripciones y pagos con Stripe (modo test) |
+| `audit` | 4 | el historial de actividad |
+
+**Reglas que siguen todos los servicios:**
+- Cada servicio tiene su propia tabla, su propio Terraform y su propio workflow de CI.
+- Solo comparten los contratos de eventos y utilidades técnicas, nunca tablas ni lógica de
+  negocio.
+- Cada consumidor tiene su cola SQS con DLQ y es idempotente.
+
+## Stack
+
+| Capa | Qué usa |
+|---|---|
+| Web | Next.js 16 (export estático en S3), Tailwind, shadcn/ui, TanStack Query, pusher-js |
+| APIs | NestJS 11 en Lambda, detrás de un API Gateway REST |
+| Workers | Handlers de TypeScript puro |
+| Eventos | EventBridge, SQS + DLQ, DynamoDB Streams (outbox), contratos con zod |
+| Datos | DynamoDB (una tabla por servicio), S3, SSM Parameter Store |
+| IA | LangChain.js, LangGraph.js, Gemini, Pinecone |
+| Auth | Google + JWT propio (`jose`) en cookie `HttpOnly` |
+| Tiempo real | Pusher Channels |
+| Infra | Terraform (un state por servicio y módulos propios), LocalStack |
+| Calidad | TypeScript estricto, Vitest, ESLint, Prettier, Knip, GitHub Actions |
+
+## Estructura
+
+```
+answertrail/
+├── docs/            diseño, planes, ADRs y el diagrama
+├── packages/        contracts, auth, lambda y testing (solo lo técnico)
+├── services/        un microservicio por carpeta: src, test e infra
+├── infra/           shared (API Gateway, bus, web) y modules
+├── web/             Next.js
+└── scripts/
+```
+
+## Repos relacionados
+
+- **acme-webhooks:** hace del sistema de una empresa cliente. Recibe el webhook, comprueba la firma
+  e ignora los repetidos.
+- **aws-terraform-nestjs:** el importador de CSV con el que se aprendieron las piezas de este
+  proyecto.
+
+## Diagrama
+
+El diagrama se genera con `python3 docs/architecture/diagram.py`, que solo usa la librería estándar.
+Los iconos de AWS van incrustados en el SVG.

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+.env
+.env*.local
+.next/
+out/
+next-env.d.ts
+.terraform/
+*.tfstate
+*.tfstate.*
+tfplan
+.build/
