@@ -8,9 +8,31 @@ revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
 Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
 corre en LocalStack.
 
-> **Estado:** en diseño. El diseño completo está en
-> [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md). El código llega
-> con la fase 1.
+> **Estado:** fase 1, paso 1 de 7. Ya funcionan el login con Google, la sesión en cookies y la
+> base del monorepo. El diseño completo está en
+> [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md), y las decisiones,
+> en [docs/adr](docs/adr).
+
+## Arrancar en local
+
+Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de LocalStack.
+
+1. Copia `.env.example` a `.env` y rellena:
+   - `LOCALSTACK_AUTH_TOKEN`: tu token de LocalStack;
+   - `GOOGLE_CLIENT_ID`: un ID de cliente OAuth de tipo "Aplicación web", con
+     `http://localhost:3000` como origen autorizado.
+2. `npm install`
+3. `bash scripts/dev.sh`: levanta LocalStack en el puerto 4566, crea las claves de las sesiones y
+   despliega la infra compartida y `accounts`.
+4. Da de alta tu empresa, con el email con el que entrarás en Google:
+   `bash scripts/create-company.sh dev <id> "<empresa>" <tu email> "<tu nombre>"`
+5. `bash scripts/web-dev.sh` y abre <http://localhost:3000>.
+
+**Comprobar el código:**
+- `npm run check`: formato, lint, tipos, tests, Knip y jscpd.
+- Contra LocalStack:
+  `LOCALSTACK_URL=http://localhost:4566 API_BASE=<api_url> npm run test:int -w services/accounts`.
+  La URL sale de `terraform -chdir=infra/shared output -raw api_url`.
 
 ## Arquitectura
 
