@@ -45,10 +45,12 @@ provider "aws" {
   endpoints {
     apigateway = var.localstack_url
     dynamodb   = var.localstack_url
+    events     = var.localstack_url
     iam        = var.localstack_url
     lambda     = var.localstack_url
     logs       = var.localstack_url
     s3         = var.localstack_url
+    sns        = var.localstack_url
     ssm        = var.localstack_url
     sts        = var.localstack_url
   }
