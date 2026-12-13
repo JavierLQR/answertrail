@@ -1,0 +1,15 @@
+{
+  "name": "@answertrail/accounts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src --passWithNoTests"
+  },
+  "dependencies": {
+    "@answertrail/auth": "*",
+    "@answertrail/contracts": "*",
+    "@answertrail/lambda": "*"
+  }
+}
