@@ -5,7 +5,7 @@ import type { IssuedSession } from '../domain/types';
 
 /**
  * `secure`: añadir Secure (solo con https). `pathPrefix`: dónde ve el navegador la API; con el
- * proxy de `next dev` es "/api", así la cookie refresh solo viaja a "/api/auth/refresh".
+ * proxy de `next dev` es "/api", así la cookie del refresh solo viaja a "/api/auth/…".
  */
 export type CookieOptions = { secure: boolean; pathPrefix: string };
 
@@ -14,7 +14,9 @@ function cookie(name: string, value: string, path: string, maxAge: number, secur
   return secure ? `${base}; Secure` : base;
 }
 
-const refreshPath = (options: CookieOptions) => `${options.pathPrefix}/auth/refresh`;
+// Todo /auth, no solo /auth/refresh: el logout también necesita el refresh para revocarlo. Con una
+// Path más estrecha, el navegador no lo mandaría al logout y la sesión seguiría viva en el servidor.
+const refreshPath = (options: CookieOptions) => `${options.pathPrefix}/auth`;
 
 /** Las dos cookies de una sesión: el JWT para todas las rutas y el refresh solo para renovarla. */
 export function sessionCookies(session: IssuedSession, options: CookieOptions): string[] {

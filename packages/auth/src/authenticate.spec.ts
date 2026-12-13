@@ -6,11 +6,11 @@ import type { Principal } from './tokens';
 const ana: Principal = { userId: 'u_1', companyId: 'acme', role: 'admin' };
 
 describe('authenticate', () => {
-  it('usa la cookie session', async () => {
+  it('usa la cookie at_session', async () => {
     const verify = vi.fn(async () => ana);
-    await expect(authenticate({ cookie: 'a=1; session=abc' }, async () => verify)).resolves.toEqual(
-      ana,
-    );
+    await expect(
+      authenticate({ cookie: 'a=1; at_session=abc' }, async () => verify),
+    ).resolves.toEqual(ana);
     expect(verify).toHaveBeenCalledWith('abc');
   });
 

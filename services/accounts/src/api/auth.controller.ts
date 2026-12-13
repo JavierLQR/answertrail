@@ -37,8 +37,10 @@ export class AuthController {
       const session = await refreshSession(readCookie(cookie, REFRESH_COOKIE), deps);
       res.setHeader('Set-Cookie', sessionCookies(session, deps.cookieOptions));
     } catch (error) {
-      // Una sesión que no se puede renovar se borra del navegador: la web irá al login.
-      if (error instanceof HttpError && error.status === 401) {
+      // Solo se borran las cookies si el usuario ya no está en la empresa. Un refresh inválido
+      // puede ser de otra pestaña que acaba de renovar la sesión: si se borraran aquí, se llevarían
+      // por delante las cookies nuevas que esa pestaña acaba de recibir (se comparten).
+      if (error instanceof HttpError && error.code === 'user-removed') {
         res.setHeader('Set-Cookie', clearedCookies(deps.cookieOptions));
       }
       throw error;

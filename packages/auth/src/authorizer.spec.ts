@@ -22,7 +22,7 @@ const verifyOnly = (valid: string) => async (token: string) => {
 
 describe('authorizeRequest', () => {
   it('permite y pasa el principal en context', async () => {
-    const result = await authorizeRequest(event({ Cookie: 'session=t' }), verifyOnly('t'));
+    const result = await authorizeRequest(event({ Cookie: 'at_session=t' }), verifyOnly('t'));
     expect(result).toEqual({
       principalId: 'u_1',
       policyDocument: {
@@ -41,7 +41,7 @@ describe('authorizeRequest', () => {
 
   it('con un token inválido lanza Unauthorized', async () => {
     await expect(
-      authorizeRequest(event({ Cookie: 'session=falso' }), verifyOnly('t')),
+      authorizeRequest(event({ Cookie: 'at_session=falso' }), verifyOnly('t')),
     ).rejects.toThrow('Unauthorized');
   });
 });
