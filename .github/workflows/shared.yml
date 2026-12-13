@@ -1,0 +1,19 @@
+# La infra compartida (API Gateway): su Terraform. Se lanza solo si cambia algo que le afecta.
+name: shared
+
+on:
+  pull_request:
+    paths: &paths
+      - infra/shared/**
+      - infra/modules/**
+      - .github/workflows/shared.yml
+      - .github/workflows/ci-service.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci-service.yml
+    with:
+      infra: infra/shared

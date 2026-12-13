@@ -1,0 +1,21 @@
+# Las guardias de todo el repo: formato, lint (con las fronteras entre servicios y features), tipos,
+# tests unitarios, Knip (código muerto) y jscpd (duplicación). Corren en cada PR y en cada push a main.
+name: repo
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # Con act (en tu máquina) sin caché: empaquetaría tu caché de npm entera.
+          cache: ${{ !env.ACT && 'npm' || '' }}
+      - run: npm ci
+      - run: npm run check

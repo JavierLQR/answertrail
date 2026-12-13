@@ -1,0 +1,45 @@
+# Lo que se comprueba de un servicio, de la web o de la infra compartida: su build y su Terraform.
+# Lo llaman los workflows de cada pieza (accounts.yml, web.yml, shared.yml…), así no se repite.
+name: ci-service
+
+on:
+  workflow_call:
+    inputs:
+      workspace:
+        description: Workspace de npm que se construye (vacío, ninguno).
+        type: string
+        default: ''
+      infra:
+        description: Carpeta de Terraform que se comprueba (vacío, ninguna).
+        type: string
+        default: ''
+
+jobs:
+  build:
+    if: inputs.workspace != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          # Con act (en tu máquina) sin caché: empaquetaría tu caché de npm entera.
+          cache: ${{ !env.ACT && 'npm' || '' }}
+      - run: npm ci
+      - run: npm run build -w ${{ inputs.workspace }}
+
+  terraform:
+    if: inputs.infra != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.x
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v4
+      - run: terraform fmt -check -recursive ${{ inputs.infra }}
+      - run: terraform -chdir=${{ inputs.infra }} init -backend=false -input=false
+      - run: terraform -chdir=${{ inputs.infra }} validate
+      # tflint avisa de variables, locals y outputs que nadie usa, entre otras cosas.
+      - run: tflint --chdir=${{ inputs.infra }}

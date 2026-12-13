@@ -1,0 +1,22 @@
+# El servicio accounts: su build y su Terraform. Se lanza solo si cambia algo que le afecta.
+name: accounts
+
+on:
+  pull_request:
+    paths: &paths
+      - services/accounts/**
+      - packages/**
+      - infra/modules/**
+      - package-lock.json
+      - .github/workflows/accounts.yml
+      - .github/workflows/ci-service.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci-service.yml
+    with:
+      workspace: services/accounts
+      infra: services/accounts/infra
