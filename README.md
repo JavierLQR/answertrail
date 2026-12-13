@@ -22,11 +22,14 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    - `GOOGLE_CLIENT_ID`: un ID de cliente OAuth de tipo "Aplicación web", con
      `http://localhost:3000` como origen autorizado.
 2. `npm install`
-3. `bash scripts/dev.sh`: levanta LocalStack en el puerto 4566, crea las claves de las sesiones y
-   despliega la infra compartida y `accounts`.
+3. `npm run up`: levanta LocalStack en el puerto 4566, crea las claves de las sesiones y despliega
+   la infra compartida y `accounts`.
 4. Da de alta tu empresa, con el email con el que entrarás en Google:
-   `bash scripts/create-company.sh dev <id> "<empresa>" <tu email> "<tu nombre>"`
-5. `bash scripts/web-dev.sh` y abre <http://localhost:3000>.
+   `npm run company -- dev <id> "<empresa>" <tu email> "<tu nombre>"`
+5. `npm run web` y abre <http://localhost:3000>.
+
+Los atajos llaman a los scripts de `scripts/`, que es donde está explicado cada paso. Desplegar un
+solo stack: `npm run deploy -- accounts dev` (o `shared`).
 
 **Comprobar el código:**
 - `npm run check`: formato, lint, tipos, tests, Knip y jscpd.

@@ -11,6 +11,10 @@
     "web"
   ],
   "scripts": {
+    "up": "bash scripts/dev.sh",
+    "web": "bash scripts/web-dev.sh",
+    "deploy": "bash scripts/deploy.sh",
+    "company": "bash scripts/create-company.sh",
     "format:check": "prettier --check .",
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
