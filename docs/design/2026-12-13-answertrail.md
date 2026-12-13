@@ -311,16 +311,24 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
   - Busca la ficha `EMAIL#`, que debe ser un usuario o una invitación vigente.
   - Firma con `jose` un JWT ES256 `{ sub, companyId, role }`, válido **15 minutos**, y crea un
     refresh token.
-- **Dos cookies, ambas `HttpOnly`, `SameSite=Strict` y `Secure` cuando vaya por https:**
-  - `session`: el JWT, con `Path=/`. Va atada a un solo dominio y sirve para todos los servicios.
-  - `refresh`: un valor aleatorio con `Path=/auth/refresh`, así que solo viaja a esa ruta. Dura 7
-    días *(mía)*.
+- **Dos cookies, ambas `HttpOnly`, `SameSite=Strict` y `Secure` cuando vaya por https** (nombres y
+  ruta cambiados en la revisión final del paso 1; aprobado por el usuario el 2026-12-13):
+  - `at_session`: el JWT, con `Path=/`. Va atada a un solo dominio y sirve para todos los servicios.
+  - `at_refresh`: un valor aleatorio con `Path=<prefijo>/auth` (`/api/auth` detrás del proxy), así
+    que solo viaja a `/auth/refresh` y `/auth/logout`, que lo necesita para revocarlo. Dura 7 días
+    *(mía)*.
+  - El prefijo `at_` evita chocar en `localhost` con las cookies `session` de otras apps.
+- **Los cuerpos solo se aceptan en JSON.** Un formulario de otro sitio no puede mandar
+  `application/json`, así que no puede iniciar sesión con un token suyo (CSRF de login).
 - **Refresh token** (decidido con el usuario, a raíz del revisor):
   - `accounts` guarda su huella en la ficha `REFRESH#<sha256>`.
   - `POST /auth/refresh` comprueba la ficha y que el usuario siga en la empresa. Si todo cuadra,
     rota el token (borra el viejo y crea uno nuevo) y devuelve un JWT nuevo.
   - Ante un 401, la web llama a `/auth/refresh` una vez y repite la petición. Si también falla,
     manda al login.
+  - Dos pestañas no refrescan a la vez: `navigator.locks` las pone en fila, y la segunda usa la
+    cookie nueva. Si aun así llega un token ya rotado (`invalid-refresh`), `accounts` no borra las
+    cookies, porque las nuevas son de la otra pestaña. Solo las borra con `user-removed`.
   - Quitar a una persona o cambiar su rol surte efecto en 15 minutos como mucho, sin que los demás
     servicios tengan que saberlo.
   - `POST /auth/logout` borra la ficha y las dos cookies.
