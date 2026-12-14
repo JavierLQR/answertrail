@@ -56,6 +56,9 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    citas o "Por revisar" con el motivo. Con las claves de Pusher, todo se actualiza solo; sin ellas,
    con "Actualizar". Corrige o acepta las que quedaron por revisar, pulsa "Aprobar" y "Descargar
    Excel": es el archivo del cliente con la respuesta, la evidencia y el estado de cada pregunta.
+   Para probar hay ejemplos ficticios en `docs/ejemplos/`: sube primero `politica-de-seguridad.pdf`
+   y, cuando esté "Listo", `cuestionario-de-seguridad.xlsx` (dos de sus preguntas no salen en la
+   política: quedan "Por revisar").
 6. Como admin, en "Ajustes": invita a tu equipo (entran con Google con ese email), crea una llave
    de API y registra el webhook de tu empresa. En Free solo cabe una persona: para invitar, cambia
    antes el plan (paso 7, por ejemplo `bash scripts/set-plan.sh dev <id> pro`). Con
@@ -65,7 +68,7 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    empieza en Free (50 preguntas al mes, 5 documentos, 1 persona). Sin claves de Stripe, cambia el
    plan a mano: `bash scripts/set-plan.sh dev <id> business`. Con ellas, paga desde la web (Pro trae
    14 días de prueba sin tarjeta) y deja la Stripe CLI reenviando los webhooks:
-   `stripe listen --forward-to <URL del API>/billing/webhook`. Un ajuste no se hace por API: en el
+   `bash scripts/stripe-listen.sh`. Un ajuste no se hace por API: en el
    Dashboard de Stripe (Billing → Revenue recovery → Retries), que la suscripción se cancele cuando
    fallen todos los reintentos de cobro; así un pago fallido acaba en Free. Un cuestionario con más
    preguntas de las que quedan se queda "sin cupo" (la página dice cuántas faltan): compra el

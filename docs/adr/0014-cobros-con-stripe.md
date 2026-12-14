@@ -48,8 +48,9 @@ nada se cobra de verdad, y todo tiene que funcionar también sin claves de Strip
 
 - Cambiar Stripe por otra pasarela (Mercado Pago, Culqi, Lemon Squeezy) solo toca `billing`.
 - Un webhook de un evento de suscripción hace una llamada más a Stripe (leer la suscripción).
-- Los webhooks llegan a LocalStack con la Stripe CLI: `stripe listen --forward-to
-  <API>/billing/webhook` (su secreto, `stripe listen --print-secret`, va a `.env`).
+- Los webhooks llegan a LocalStack con la Stripe CLI: `bash scripts/stripe-listen.sh` (un
+  `stripe listen --events … --forward-to <API>/billing/webhook` con los eventos que atiende
+  `billing`; su secreto, `stripe listen --print-secret`, va a `.env`).
 - **Un ajuste se hace a mano, en el Dashboard:** que la suscripción se cancele cuando fallen todos
   los reintentos de un cobro (Billing → Revenue recovery → Retries). Si se queda en "past due", la
   empresa conservaría su plan sin pagar; con "cancelar", Stripe la borra y vuelve a Free.
