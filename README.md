@@ -190,9 +190,10 @@ answertrail/
 
 ## Repos relacionados
 
-- **acme-webhooks** (`../acme-webhooks`): hace del sistema de una empresa cliente, con su propio
-  Terraform en el mismo LocalStack. Recibe el webhook, comprueba la firma y la hora, ignora los
-  repetidos y, en segundo plano, descarga el Excel aprobado con su llave.
+- **[acme-webhooks](https://github.com/JavierLQR/acme-webhooks)** (en local, `../acme-webhooks`):
+  hace del sistema de una empresa cliente, con su propio Terraform en el mismo LocalStack. Recibe
+  el webhook, comprueba la firma y la hora, ignora los repetidos y, en segundo plano, descarga el
+  Excel aprobado con su llave.
 - **aws-terraform-nestjs:** el importador de CSV con el que se aprendieron las piezas de este
   proyecto.
 
