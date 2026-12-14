@@ -1,0 +1,58 @@
+// Las reglas del relay de documents: qué cambio de la tabla publica qué evento. El sobre, la
+// validación y la publicación los pone createRelay.
+import type { OutgoingEvent } from '@answertrail/contracts';
+
+import { documentFiles } from './keys';
+import type { DocumentChange } from './types';
+
+export function documentEvents({ eventName, old, new: current }: DocumentChange): OutgoingEvent[] {
+  if (eventName === 'REMOVE') {
+    // Un PENDING borrado es una subida abandonada (el TTL): nadie más sabe de ese documento.
+    // ponytail: actorId null hasta la fase 4 (audit), que guardará quién borró.
+    if (!old || old.status === 'PENDING') return [];
+    return [
+      {
+        type: 'DocumentDeleted',
+        companyId: old.companyId,
+        actorId: null,
+        correlationId: old.correlationId,
+        data: { documentId: old.documentId },
+      },
+    ];
+  }
+  if (eventName !== 'MODIFY' || !old || !current) return [];
+
+  const envelope = {
+    companyId: current.companyId,
+    actorId: current.uploadedBy,
+    correlationId: current.correlationId,
+  };
+  if (old.status === 'EXTRACTING' && current.status === 'INDEXING') {
+    return [
+      {
+        ...envelope,
+        type: 'DocumentTextExtracted',
+        data: {
+          documentId: current.documentId,
+          fileName: current.fileName,
+          textKey: documentFiles(current).text,
+          pages: current.pages ?? 0, // siempre las hay al pasar a INDEXING; 0 no cumpliría el contrato
+        },
+      },
+    ];
+  }
+  if (current.status === 'FAILED' && old.status !== 'FAILED') {
+    return [
+      {
+        ...envelope,
+        type: 'DocumentFailed',
+        data: {
+          documentId: current.documentId,
+          stage: old.status === 'INDEXING' ? 'indexing' : 'extraction',
+          reason: current.failureReason ?? '',
+        },
+      },
+    ];
+  }
+  return [];
+}

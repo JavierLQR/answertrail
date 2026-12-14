@@ -2,24 +2,52 @@
 // `data`; en EventBridge, su nombre va en DetailType.
 import { z } from 'zod';
 
-import { DocumentDeleted, DocumentFailed, DocumentTextExtracted } from './documents';
+import {
+  DocumentDeleted,
+  DocumentFailed,
+  DocumentIndexed,
+  DocumentIndexFailed,
+  DocumentIndexingProgress,
+  DocumentTextExtracted,
+} from './documents';
 
-export { DocumentDeleted, DocumentFailed, DocumentText, DocumentTextExtracted } from './documents';
+export {
+  DocumentDeleted,
+  DocumentFailed,
+  DocumentIndexed,
+  DocumentIndexFailed,
+  DocumentIndexingProgress,
+  DocumentText,
+  DocumentTextExtracted,
+} from './documents';
 
 /** Lo que lleva todo evento además de su `data`. */
 export const EventEnvelope = z.object({
-  eventId: z.string(),
+  eventId: z.string().min(1),
   occurredAt: z.iso.datetime(),
-  companyId: z.string(),
+  companyId: z.string().min(1),
   actorId: z.string().nullable(), // quién lo provocó, si se sabe
-  correlationId: z.string(), // el mismo en todos los servicios por los que pasa un flujo
+  correlationId: z.string().min(1), // el mismo en todos los servicios por los que pasa un flujo
   version: z.literal(1),
 });
 export type EventEnvelope = z.infer<typeof EventEnvelope>;
 
 /** Todos los eventos, por nombre: con esto se valida su `data` al publicar y al recibir. */
-export const Events = { DocumentTextExtracted, DocumentDeleted, DocumentFailed } as const;
+export const Events = {
+  DocumentTextExtracted,
+  DocumentDeleted,
+  DocumentFailed,
+  DocumentIndexingProgress,
+  DocumentIndexed,
+  DocumentIndexFailed,
+} as const;
 export type EventType = keyof typeof Events;
+
+/** Un evento recibido: el sobre, su tipo y su `data` ya validados. */
+export type ReceivedEvent<T extends EventType> = EventEnvelope & {
+  type: T;
+  data: z.infer<(typeof Events)[T]>;
+};
 
 /** Un evento listo para publicar: el relay le pone eventId, occurredAt y version. */
 export type OutgoingEvent = {

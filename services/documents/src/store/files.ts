@@ -58,12 +58,18 @@ export function createDocumentFiles(options: {
     },
 
     async removeFiles(keys) {
-      await s3.send(
+      const { Errors = [] } = await s3.send(
         new DeleteObjectsCommand({
           Bucket: bucket,
           Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
         }),
       );
+      // DeleteObjects responde 200 aunque no pueda borrar alguno: los fallos van en Errors.
+      if (Errors.length > 0) {
+        throw new Error(
+          `S3 no pudo borrar: ${Errors.map((e) => `${e.Key} (${e.Code})`).join(', ')}`,
+        );
+      }
     },
   };
 }

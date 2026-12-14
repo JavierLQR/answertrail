@@ -58,7 +58,7 @@ describe('el bundle de la API de documents', () => {
 
 describe('los bundles de los workers de documents', () => {
   // Solo la API usa Nest: si un worker lo arrastra, pesa megas de más y arranca más lento.
-  it.each(['extractor'])('el %s no lleva Nest dentro', (name) => {
+  it.each(['extractor', 'relay', 'indexed'])('el %s no lleva Nest dentro', (name) => {
     const bundle = readFileSync(new URL(`../dist/${name}/index.js`, import.meta.url), 'utf8');
     expect(bundle).not.toContain('NestFactory');
   });

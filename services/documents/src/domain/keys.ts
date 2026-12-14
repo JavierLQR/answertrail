@@ -8,7 +8,8 @@ export function documentFiles({ companyId, documentId }: DocumentRef) {
   return { original: `${folder}/original.pdf`, text: `${folder}/text.json` };
 }
 
-const ORIGINAL = /^companies\/([a-z0-9-]{3,40})\/documents\/([^/]+)\/original\.pdf$/;
+// La empresa no se valida aquí: la clave la firmó la API con la empresa de la sesión.
+const ORIGINAL = /^companies\/([^/]+)\/documents\/([^/]+)\/original\.pdf$/;
 
 /** De qué documento es la clave de un aviso de S3. undefined si no es un original.pdf nuestro. */
 export function parseDocumentKey(key: string): DocumentRef | undefined {

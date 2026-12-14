@@ -15,6 +15,9 @@ puede atarlos hasta convertirlos en un monolito distribuido.
   `testing`. La lógica de negocio y las tablas nunca se comparten.
 - **Los paquetes exportan su TypeScript sin compilar.** Cada Lambda se empaqueta en un solo archivo
   con esbuild.
+- **Lo pesado va en subrutas** (desde el paso 2): `@answertrail/lambda/nest` y
+  `@answertrail/auth/nest` llevan lo de Nest, y `@answertrail/contracts/bus` lo que habla con
+  EventBridge. Así un worker o un authorizer no arrastran Nest, y la web no carga el SDK de AWS.
 
 ## Consecuencias
 

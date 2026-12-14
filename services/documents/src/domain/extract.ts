@@ -2,7 +2,7 @@
 // malo (roto, sin texto o demasiado largo) acaba en FAILED con su motivo, sin reintentos. Un fallo
 // pasajero de S3 o DynamoDB se relanza, y S3 vuelve a llamar.
 import { documentFiles } from './keys';
-import { extractPages, UnreadablePdfError } from './pdf';
+import { extractPages, TooManyPagesError, UnreadablePdfError } from './pdf';
 import type { DocumentRef, ExtractorDeps } from './types';
 
 /** Más páginas que esto no se indexan: un PDF así gastaría la cuota gratis de Gemini. */
@@ -27,25 +27,29 @@ export async function extractDocument(ref: DocumentRef, deps: ExtractorDeps): Pr
     return { outcome: 'skipped' };
   }
   const { correlationId } = claimed;
-  const fail = async (reason: string): Promise<Outcome> => {
-    await deps.failExtraction(ref, reason);
-    return { outcome: 'failed', correlationId };
-  };
+  // Si ya no estaba en EXTRACTING (lo borraron mientras se leía, u otra copia terminó), no falló.
+  const fail = async (reason: string): Promise<Outcome> => ({
+    outcome: (await deps.failExtraction(ref, reason)) ? 'failed' : 'skipped',
+    correlationId,
+  });
 
   const pdf = await deps.readFile(files.original);
   let pages: string[];
   try {
-    pages = await extractPages(pdf);
+    pages = await extractPages(pdf, MAX_PAGES);
   } catch (error) {
     if (error instanceof UnreadablePdfError) return fail(REASONS.unreadable);
+    if (error instanceof TooManyPagesError) return fail(REASONS.tooManyPages);
     throw error;
   }
-  if (pages.length > MAX_PAGES) return fail(REASONS.tooManyPages);
   if (pages.every((page) => page.trim() === '')) return fail(REASONS.noText);
 
   await deps.writeText(files.text, { pages });
-  // Si ya no estaba en EXTRACTING (otra copia terminó antes, o lo borraron), no se toca text.json:
-  // una copia simultánea escribe la misma clave, y borrarlo dejaría a la otra sin texto.
-  const finished = await deps.finishExtraction(ref, pages.length);
-  return { outcome: finished ? 'extracted' : 'skipped', correlationId };
+  if (await deps.finishExtraction(ref, pages.length))
+    return { outcome: 'extracted', correlationId };
+  // Ya no estaba en EXTRACTING. Si otra copia terminó antes, su text.json es este mismo: se queda.
+  // Si lo borraron mientras se leía, el text.json que acabamos de escribir sería un huérfano con
+  // el texto de un documento borrado: fuera, junto con el PDF.
+  if (!(await deps.getDocument(ref))) await deps.removeFiles([files.original, files.text]);
+  return { outcome: 'skipped', correlationId };
 }

@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+
+import { documentEvents } from './events';
+import type { DocumentRecord } from './types';
+
+const doc = (overrides: Partial<DocumentRecord> = {}): DocumentRecord => ({
+  companyId: 'acme',
+  documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
+  fileName: 'politica.pdf',
+  size: 1234,
+  status: 'EXTRACTING',
+  uploadedBy: 'u_ana',
+  correlationId: 'c-1',
+  createdAt: '2026-12-13T12:00:00.000Z',
+  ...overrides,
+});
+
+describe('documentEvents', () => {
+  it('de EXTRACTING a INDEXING: DocumentTextExtracted con textKey y páginas', () => {
+    expect(
+      documentEvents({
+        eventName: 'MODIFY',
+        old: doc(),
+        new: doc({ status: 'INDEXING', pages: 3 }),
+      }),
+    ).toEqual([
+      {
+        type: 'DocumentTextExtracted',
+        companyId: 'acme',
+        actorId: 'u_ana',
+        correlationId: 'c-1',
+        data: {
+          documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
+          fileName: 'politica.pdf',
+          textKey: 'companies/acme/documents/d_01KCB8Z7V3M4N5P6Q7R8S9T0VW/text.json',
+          pages: 3,
+        },
+      },
+    ]);
+  });
+
+  it('a FAILED desde EXTRACTING: DocumentFailed de la etapa extraction', () => {
+    const failed = doc({ status: 'FAILED', failureReason: 'sin texto (¿escaneado?)' });
+    expect(documentEvents({ eventName: 'MODIFY', old: doc(), new: failed })).toEqual([
+      expect.objectContaining({
+        type: 'DocumentFailed',
+        data: {
+          documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
+          stage: 'extraction',
+          reason: 'sin texto (¿escaneado?)',
+        },
+      }),
+    ]);
+  });
+
+  it('se borra uno que estaba en INDEXING: DocumentDeleted con actorId null', () => {
+    expect(documentEvents({ eventName: 'REMOVE', old: doc({ status: 'INDEXING' }) })).toEqual([
+      {
+        type: 'DocumentDeleted',
+        companyId: 'acme',
+        actorId: null,
+        correlationId: 'c-1',
+        data: { documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW' },
+      },
+    ]);
+  });
+
+  it('el TTL borra uno en PENDING: nada', () => {
+    expect(documentEvents({ eventName: 'REMOVE', old: doc({ status: 'PENDING' }) })).toEqual([]);
+  });
+
+  it('INSERT y PENDING → EXTRACTING: nada', () => {
+    expect(documentEvents({ eventName: 'INSERT', new: doc({ status: 'PENDING' }) })).toEqual([]);
+    expect(
+      documentEvents({ eventName: 'MODIFY', old: doc({ status: 'PENDING' }), new: doc() }),
+    ).toEqual([]);
+  });
+});

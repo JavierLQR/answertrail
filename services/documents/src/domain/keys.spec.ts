@@ -12,13 +12,19 @@ describe('parseDocumentKey', () => {
     });
   });
 
+  it('no repite la regla de ids de empresa de accounts: la clave la firma la API', () => {
+    expect(parseDocumentKey(`companies/Acme_1/documents/${ID}/original.pdf`)).toEqual({
+      companyId: 'Acme_1',
+      documentId: ID,
+    });
+  });
+
   it('rechaza otra ruta, otro archivo o un id mal formado', () => {
     for (const key of [
       `uploads/acme/documents/${ID}/original.pdf`,
       `companies/acme/documents/${ID}/text.json`,
       'companies/acme/documents/d_123/original.pdf',
       `companies/acme/documents/${ID}/original.pdf/extra`,
-      `companies/Acme/documents/${ID}/original.pdf`,
       'companies/%E0%A4%A/documents/x/original.pdf',
     ]) {
       expect(parseDocumentKey(key)).toBeUndefined();

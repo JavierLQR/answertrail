@@ -25,7 +25,7 @@ export function LoginPage() {
     if (!idToken) return setError(FALLBACK);
     try {
       await loginWithGoogle(idToken);
-      await queryClient.invalidateQueries({ queryKey: ['me'] });
+      queryClient.clear(); // nada de la cuenta anterior sobrevive (ni `me` ni sus documentos)
       router.replace('/');
     } catch (cause) {
       setError(cause instanceof ApiError ? (MESSAGES[cause.code] ?? FALLBACK) : FALLBACK);

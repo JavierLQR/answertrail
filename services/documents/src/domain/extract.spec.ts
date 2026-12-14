@@ -1,5 +1,7 @@
+import type { Principal } from '@answertrail/auth';
 import { describe, expect, it } from 'vitest';
 
+import { deleteDocument } from './documents';
 import { extractDocument } from './extract';
 import { fakeDeps } from './fake-deps';
 import { documentFiles } from './keys';
@@ -85,16 +87,32 @@ describe('extractDocument', () => {
     expect(fake.files.get(text)).toEqual({ pages: ['A'] });
   });
 
-  it('lo borran mientras se lee: skipped, sin revivirlo', async () => {
-    const fake = await arrived(await pdfWithPages(['A']));
+  /** Una lectura del PDF durante la cual alguien pulsa "Borrar" (el DELETE de verdad). */
+  function deletedWhileReading(fake: ReturnType<typeof fakeDeps>) {
+    const ana: Principal = { userId: 'u_ana', companyId: ref.companyId, role: 'admin' };
     const read = fake.deps.readFile;
     fake.deps.readFile = async (key) => {
-      fake.documents.clear(); // DELETE /documents/{id} justo ahora
-      return read(key);
+      const pdf = await read(key);
+      await deleteDocument(ana, ref.documentId, fake.deps);
+      return pdf;
     };
+  }
+
+  it('lo borran mientras se lee: skipped, sin revivirlo y sin dejar text.json', async () => {
+    const fake = await arrived(await pdfWithPages(['A']));
+    deletedWhileReading(fake);
 
     await expect(extractDocument(ref, fake.deps)).resolves.toMatchObject({ outcome: 'skipped' });
     expect(fake.documents.size).toBe(0);
+    expect(fake.files.has(text)).toBe(false); // el texto de un documento borrado no se queda en S3
+    expect(fake.files.has(original)).toBe(false);
+  });
+
+  it('lo borran mientras se lee un PDF sin texto: skipped, no failed', async () => {
+    const fake = await arrived(await pdfWithPages(['']));
+    deletedWhileReading(fake);
+
+    await expect(extractDocument(ref, fake.deps)).resolves.toMatchObject({ outcome: 'skipped' });
   });
 
   it('llega el PDF de un documento ya borrado: borra el original.pdf huérfano', async () => {

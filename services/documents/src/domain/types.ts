@@ -10,6 +10,8 @@ export type DocumentRecord = DocumentRef & {
   size: number;
   status: DocumentStatus;
   pages?: number;
+  /** Cuántos trozos quedaron en Pinecone (al pasar a READY). */
+  chunks?: number;
   failureReason?: string;
   uploadedBy: string;
   correlationId: string;
@@ -34,7 +36,21 @@ export interface DocumentsStore {
   finishExtraction(ref: DocumentRef, pages: number): Promise<boolean>;
   /** EXTRACTING → FAILED con su motivo. false si ya no estaba en EXTRACTING. */
   failExtraction(ref: DocumentRef, reason: string): Promise<boolean>;
+  /** INDEXING → READY con sus trozos. false si ya no estaba en INDEXING. */
+  markIndexed(ref: DocumentRef, chunks: number): Promise<boolean>;
+  /** INDEXING → FAILED con su motivo. false si ya no estaba en INDEXING. */
+  failIndexing(ref: DocumentRef, reason: string): Promise<boolean>;
 }
+
+/** Un cambio del documento en la tabla, como lo ve el relay (antes y después). */
+export type DocumentChange = {
+  eventName: 'INSERT' | 'MODIFY' | 'REMOVE';
+  old?: DocumentRecord;
+  new?: DocumentRecord;
+};
+
+/** Lo que necesita documents/indexed: cerrar el documento cuando answering termina. */
+export type IndexedDeps = Pick<DocumentsStore, 'markIndexed' | 'failIndexing'>;
 
 /** Lo que necesita la API: la tabla, los archivos, y de dónde salen los ids y la hora. */
 export type DocumentsDeps = Pick<

@@ -155,4 +155,19 @@ describe('createRelay', () => {
     });
     expect(eventBridge.commands).toHaveLength(0);
   });
+
+  it('un sobre sin empresa tampoco se publica: se valida el evento entero, no solo data', async () => {
+    const eventBridge = fakeEventBridge();
+    const relay = createRelay({
+      source: 's',
+      busName: 'bus',
+      eventBridge,
+      toEvents: (change) => deletedDocuments(change).map((event) => ({ ...event, companyId: '' })),
+    });
+
+    await expect(relay(stream(removed('1')))).resolves.toEqual({
+      batchItemFailures: [{ itemIdentifier: '1' }],
+    });
+    expect(eventBridge.commands).toHaveLength(0);
+  });
 });

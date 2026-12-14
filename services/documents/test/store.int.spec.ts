@@ -141,16 +141,17 @@ describe('el almacén de documents', () => {
   });
 
   it('listDocuments solo ve su empresa, aunque el cursor sea un id de otra', async () => {
-    const mine = aDocument({ companyId: 'mia' });
+    // De más viejo a más nuevo: uno de la otra empresa, uno propio y otro de la otra (el cursor).
+    const theirsOld = aDocument({ companyId: 'ajena' });
+    const mineOld = aDocument({ companyId: 'mia' });
     const theirs = aDocument({ companyId: 'ajena' });
-    await store.createDocument(mine);
-    await store.createDocument(theirs);
+    for (const document of [theirsOld, mineOld, theirs]) await store.createDocument(document);
+    const ids = (page: { items: DocumentRecord[] }) => page.items.map((d) => d.documentId);
 
-    const page = await store.listDocuments('mia');
-    expect(page.items.map((d) => d.documentId)).toEqual([mine.documentId]);
-    // El id de la otra empresa solo marca dónde empezar dentro de la propia: nada ajeno sale.
-    const withForeignCursor = await store.listDocuments('mia', theirs.documentId);
-    expect(withForeignCursor.items.every((d) => d.companyId === 'mia')).toBe(true);
+    expect(ids(await store.listDocuments('mia'))).toEqual([mineOld.documentId]);
+    // El id ajeno solo marca dónde empezar dentro de la propia empresa: sale lo propio más viejo
+    // que él, y nunca el documento ajeno más viejo.
+    expect(ids(await store.listDocuments('mia', theirs.documentId))).toEqual([mineOld.documentId]);
   });
 
   it('claimDocument: PENDING y EXTRACTING se reclaman (sin expiresAt); INDEXING o borrado no', async () => {
@@ -191,6 +192,43 @@ describe('el almacén de documents', () => {
       status: 'FAILED',
       failureReason: 'no se pudo leer el PDF',
     });
+  });
+
+  it('markIndexed solo desde INDEXING: pasa a READY con sus trozos', async () => {
+    const document = aDocument({ status: 'INDEXING', pages: 3 });
+    await store.createDocument(document);
+
+    await expect(store.markIndexed(ref(document), 42)).resolves.toBe(true);
+    await expect(store.getDocument(ref(document))).resolves.toMatchObject({
+      status: 'READY',
+      chunks: 42,
+    });
+    await expect(store.markIndexed(ref(document), 7)).resolves.toBe(false);
+    await expect(store.failIndexing(ref(document), 'tarde')).resolves.toBe(false);
+  });
+
+  it('failIndexing solo desde INDEXING: pasa a FAILED con el motivo', async () => {
+    const document = aDocument({ status: 'INDEXING', pages: 3 });
+    const pending = aDocument();
+    await store.createDocument(document);
+    await store.createDocument(pending);
+
+    await expect(store.failIndexing(ref(document), 'sin cuota')).resolves.toBe(true);
+    await expect(store.getDocument(ref(document))).resolves.toMatchObject({
+      status: 'FAILED',
+      failureReason: 'sin cuota',
+    });
+    await expect(store.failIndexing(ref(pending), 'no')).resolves.toBe(false);
+  });
+
+  it('un markIndexed o failIndexing tardío sobre un documento borrado no lo resucita', async () => {
+    const document = aDocument({ status: 'INDEXING', pages: 3 });
+    await store.createDocument(document);
+    await store.removeDocument(ref(document));
+
+    await expect(store.markIndexed(ref(document), 42)).resolves.toBe(false);
+    await expect(store.failIndexing(ref(document), 'tarde')).resolves.toBe(false);
+    await expect(store.getDocument(ref(document))).resolves.toBeUndefined();
   });
 
   it('removeDocument: true la primera vez, false la segunda', async () => {

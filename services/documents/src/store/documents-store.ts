@@ -5,6 +5,7 @@ import { DocumentStatus } from '@answertrail/contracts';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { Entity } from 'dynamodb-toolbox/entity';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
+import { EntityFormatter } from 'dynamodb-toolbox/entity/actions/format';
 import { GetItemCommand } from 'dynamodb-toolbox/entity/actions/get';
 import { PutItemCommand } from 'dynamodb-toolbox/entity/actions/put';
 import { UpdateItemCommand } from 'dynamodb-toolbox/entity/actions/update';
@@ -29,6 +30,7 @@ const documentSchema = item({
   size: number(),
   status: string().enum(...DocumentStatus.options),
   pages: number().optional(),
+  chunks: number().optional(),
   failureReason: string().optional(),
   uploadedBy: string(),
   correlationId: string(),
@@ -36,7 +38,7 @@ const documentSchema = item({
   expiresAt: number().optional(),
 });
 
-const documentsTable = (name: string, documentClient: DynamoDBDocumentClient) =>
+const documentsTable = (name?: string, documentClient?: DynamoDBDocumentClient) =>
   new Table({
     name,
     documentClient,
@@ -44,6 +46,17 @@ const documentsTable = (name: string, documentClient: DynamoDBDocumentClient) =>
     sortKey: { name: 'SK', type: 'string' },
     entityAttributeSavedAs: 'type',
   });
+
+const documentEntity = (table: ReturnType<typeof documentsTable>) =>
+  new Entity({ name: 'document', table, timestamps: false, schema: documentSchema });
+
+// Para leer las imágenes del stream basta el esquema: ni nombre de tabla ni cliente.
+const imageFormatter = documentEntity(documentsTable()).build(EntityFormatter);
+
+/** Un ítem crudo del stream → el documento, validado con el mismo esquema que la tabla. */
+export function parseDocumentImage(image: Record<string, unknown>): DocumentRecord {
+  return imageFormatter.format(image);
+}
 
 // Que falle la condición de una escritura no es un error: el documento no estaba como se esperaba.
 const isConditionFailure = (error: unknown) =>
@@ -64,12 +77,7 @@ export function createDocumentsStore(
   tableName: string,
 ): DocumentsStore {
   const table = documentsTable(tableName, doc);
-  const Document = new Entity({
-    name: 'document',
-    table,
-    timestamps: false,
-    schema: documentSchema,
-  });
+  const Document = documentEntity(table);
 
   return {
     async createDocument(record: DocumentRecord): Promise<void> {
@@ -137,6 +145,24 @@ export function createDocumentsStore(
         Document.build(UpdateItemCommand)
           .item({ ...ref, status: 'FAILED', failureReason: reason })
           .options({ condition: { attr: 'status', eq: 'EXTRACTING' } })
+          .send(),
+      );
+    },
+
+    markIndexed(ref: DocumentRef, chunks: number): Promise<boolean> {
+      return ifConditionHolds(
+        Document.build(UpdateItemCommand)
+          .item({ ...ref, status: 'READY', chunks })
+          .options({ condition: { attr: 'status', eq: 'INDEXING' } })
+          .send(),
+      );
+    },
+
+    failIndexing(ref: DocumentRef, reason: string): Promise<boolean> {
+      return ifConditionHolds(
+        Document.build(UpdateItemCommand)
+          .item({ ...ref, status: 'FAILED', failureReason: reason })
+          .options({ condition: { attr: 'status', eq: 'INDEXING' } })
           .send(),
       );
     },

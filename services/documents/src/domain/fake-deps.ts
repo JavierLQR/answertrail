@@ -2,7 +2,13 @@
 // reglas que el almacén de verdad (el orden de la lista, el cursor y las condiciones).
 import type { DocumentText } from '@answertrail/contracts';
 
-import type { DocumentRecord, DocumentRef, DocumentsDeps, ExtractorDeps } from './types';
+import type {
+  DocumentRecord,
+  DocumentRef,
+  DocumentsDeps,
+  ExtractorDeps,
+  IndexedDeps,
+} from './types';
 
 const key = ({ companyId, documentId }: DocumentRef) => `${companyId}/${documentId}`;
 
@@ -22,7 +28,7 @@ export function fakeDeps() {
     return { ...next };
   };
 
-  const deps: DocumentsDeps & ExtractorDeps = {
+  const deps: DocumentsDeps & ExtractorDeps & IndexedDeps = {
     async createDocument(record) {
       documents.set(key(record), { ...record });
     },
@@ -60,6 +66,12 @@ export function fakeDeps() {
     },
     async failExtraction(ref, reason) {
       return move(ref, ['EXTRACTING'], { status: 'FAILED', failureReason: reason }) !== undefined;
+    },
+    async markIndexed(ref, chunks) {
+      return move(ref, ['INDEXING'], { status: 'READY', chunks }) !== undefined;
+    },
+    async failIndexing(ref, reason) {
+      return move(ref, ['INDEXING'], { status: 'FAILED', failureReason: reason }) !== undefined;
     },
     async readFile(fileKey) {
       const file = files.get(fileKey);

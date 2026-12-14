@@ -11,3 +11,13 @@ export const DocumentsApiConfig = z.object({
 
 /** El extractor: la tabla y el bucket. */
 export const ExtractorConfig = z.object({ TABLE_NAME: z.string(), BUCKET_NAME: z.string() });
+
+/** El relay: a qué bus publica. */
+export const RelayConfig = z.object({ EVENT_BUS_NAME: z.string() });
+
+/** documents/indexed: la tabla y su cola. */
+export const IndexedConfig = z.object({
+  TABLE_NAME: z.string(),
+  QUEUE_URL: z.string(),
+  DLQ_URL: z.string(),
+});

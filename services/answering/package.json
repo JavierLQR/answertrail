@@ -1,0 +1,30 @@
+{
+  "name": "@answertrail/answering",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src --passWithNoTests",
+    "test:int": "vitest run --dir test",
+    "build": "node ../../scripts/build-lambdas.mjs answering",
+    "create-index": "tsx scripts/create-index.ts"
+  },
+  "dependencies": {
+    "@answertrail/contracts": "*",
+    "@answertrail/lambda": "*",
+    "@aws-sdk/client-eventbridge": "^3.1189.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-sqs": "^3.1189.0",
+    "@langchain/core": "^1.5.4",
+    "@langchain/textsplitters": "^1.0.2",
+    "@pinecone-database/pinecone": "^10.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@answertrail/auth": "*",
+    "@aws-sdk/client-ssm": "^3.1189.0",
+    "pdf-lib": "^1.17.1",
+    "tsx": "^4.23.16"
+  }
+}

@@ -395,6 +395,13 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
     serverless;
   - el namespace de Pinecone es el `companyId`;
   - con `DocumentDeleted`, borra los trozos del documento.
+  - *(decidido al planificar el paso 3)*:
+    - embeddings `gemini-embedding-001` a 768 dimensiones, y un índice por entorno
+      (`answertrail-<env>`, coseno, serverless);
+    - Pinecone con su SDK oficial, porque `@langchain/pinecone` solo admite su SDK 5;
+    - sin las claves de la IA, el documento falla al momento con "la IA no está configurada";
+    - si el documento se borra mientras se indexa, el indexer borra sus vectores al terminar;
+    - un error que no es de cuota falla al tercer intento, y cualquiera al trigésimo.
 - **Answerer, un grafo de LangGraph:** buscar → evaluar → responder / reformular / revisar.
   - Reformula como mucho 2 veces, es decir, 3 búsquedas en total. Busca 5 trozos (k = 5) y usa
     temperatura 0.
@@ -432,7 +439,10 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 
 - **PDF:**
   - hasta 20 MB y solo con texto (`unpdf`, página por página);
-  - si no tiene texto, queda fallido con el motivo "sin texto (¿escaneado?)".
+  - si no tiene texto, queda fallido con el motivo "sin texto (¿escaneado?)";
+  - *(decidido al planificar el paso 2)* como mucho 300 páginas ("demasiadas páginas (máximo
+    300)") y un nombre de 1 a 200 caracteres; un PDF ilegible queda fallido con "no se pudo leer
+    el PDF".
 - **Cuestionario:**
   - `.xlsx` o `.csv`, hasta 5 MB y 500 preguntas;
   - la columna de preguntas es la que se titula "Pregunta" o "Question" (sin importar mayúsculas),
@@ -443,7 +453,8 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
     "Estado";
   - se arma con `exceljs`, se guarda en S3 y se descarga con una URL prefirmada.
 - **Subidas:** directas a S3 con POST prefirmado y límite de tamaño en la política, como en el paso
-  15 del importador.
+  15 del importador. *(decidido al planificar el paso 2)* El permiso vale 15 minutos y exige
+  exactamente el tamaño declarado, así el `size` guardado es el real.
 
 ## Planes y cobros (fase 3)
 
@@ -559,16 +570,24 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
 |---|---|---|
 | `COMPANY#acme` | `DOC#<ulid>` | nombre del archivo, tamaño, estado, páginas, trozos, motivo del fallo, quién lo subió, fecha, puntero al texto en S3, `expiresAt` mientras está en `PENDING` |
 
-- **El id es un ULID**, que se ordena por fecha. Con un solo tipo de ítem se lista del más nuevo al
+- **El id es `d_` más un ULID** (*el prefijo, decidido al planificar el paso 2*), que se ordena por
+  fecha. Con un solo tipo de ítem se lista del más nuevo al
   más viejo y se busca por id, sin GSI.
 - **El aislamiento viene de la clave.** El `PK` sale siempre del JWT, así que el documento de otra
   empresa no se encuentra: da 404 sin ningún `if`.
 - **Reclamar antes de procesar.** S3 puede avisar dos veces, así que el extractor pasa de `PENDING`
   a `EXTRACTING` con una condición, como el worker del importador en su paso 9.
+  - *(decidido al planificar el paso 2)* También vale reclamar desde `EXTRACTING`, así un
+    reintento de S3 retoma el documento. Un fallo pasajero de S3 o DynamoDB se relanza y S3
+    reintenta dos veces; si también fallan, el documento se queda en `EXTRACTING` y salta la alarma
+    de errores del extractor. La regla del último intento es para las colas SQS, que cuentan los
+    intentos.
 - **Las subidas abandonadas se borran solas:** un TTL de un día sobre `PENDING`.
 - **El relay mira el antes y el después de cada cambio en el stream:**
   - de `EXTRACTING` a `INDEXING`: publica `DocumentTextExtracted`;
-  - si se borra el ítem: publica `DocumentDeleted`;
+  - si se borra el ítem: publica `DocumentDeleted`, salvo si estaba en `PENDING` (una subida
+    abandonada que borra el TTL: nadie más sabe de ella). Hasta la fase 4, su `actorId` va en
+    `null` *(decidido al planificar el paso 2)*;
   - al pasar a `FAILED`, en cualquier etapa: publica `DocumentFailed`, para que la web no se quede
     en "leyendo" con un PDF sin texto *(mía, a raíz del revisor)*.
 - **S3:** `companies/<companyId>/documents/<documentId>/original.pdf` y `…/text.json`. Lo de una
@@ -673,7 +692,9 @@ Pendiente: se diseña al llegar a cada fase.
      respuestas con los mismos: un contrato se escribe una sola vez.
    - `packages/auth`: guard, decoradores y verificación del JWT.
    - `packages/lambda`: logger, config, `createNestHandler(AppModule)` (CORS, cookies, validación y
-     errores; cada `api.ts` queda en una línea) y la paginación con cursor validado.
+     errores; cada `api.ts` queda en una línea) y la paginación con cursor validado. *(Desde el paso
+     2: el cursor de documents es el id del último documento, validado por su contrato; el ayudante
+     genérico espera a su segundo uso, en questionnaires.)*
    - `packages/testing`, solo como dependencia de desarrollo: `sqsEventFrom()`, `streamRecord()` y
      un modelo falso de Gemini.
 4. **La config se valida al arrancar** con `loadConfig(schema)`, y falla con un mensaje claro.

@@ -2,15 +2,13 @@
 // EventBridge. Cada servicio solo dice qué cambio publica qué evento (`toEvents`); aquí se pone el
 // sobre, se valida contra el contrato y se publica, registro a registro y en orden.
 import { logger } from '@answertrail/lambda';
-import {
-  PutEventsCommand,
-  type PutEventsCommandOutput,
-  type PutEventsRequestEntry,
-} from '@aws-sdk/client-eventbridge';
+import { PutEventsCommand } from '@aws-sdk/client-eventbridge';
 import { unmarshall } from '@aws-sdk/util-dynamodb';
 import type { DynamoDBBatchResponse, DynamoDBRecord, DynamoDBStreamEvent } from 'aws-lambda';
 
-import { Events, type OutgoingEvent } from '../events';
+import type { OutgoingEvent } from '../events';
+import { toEntry } from './entry';
+import type { EventBridgeLike } from './publish';
 
 /** Un cambio de la tabla, con sus imágenes ya como objetos normales (sin el formato de DynamoDB). */
 export type StreamChange = {
@@ -23,7 +21,7 @@ type RelayOptions = {
   /** El `Source` de los eventos, por ejemplo 'answertrail.documents'. */
   source: string;
   busName: string;
-  eventBridge: { send(command: PutEventsCommand): Promise<PutEventsCommandOutput> };
+  eventBridge: EventBridgeLike;
   /** Las reglas del servicio: qué eventos salen de este cambio (casi siempre ninguno o uno). */
   toEvents: (change: StreamChange) => OutgoingEvent[];
 };
@@ -61,20 +59,9 @@ async function publish(record: DynamoDBRecord, options: RelayOptions): Promise<v
   // El eventId sale del registro: si AWS lo reintenta, el evento repetido trae el mismo id.
   const seconds = record.dynamodb?.ApproximateCreationDateTime ?? Date.now() / 1000;
   const occurredAt = new Date(seconds * 1000).toISOString();
-  const entries: PutEventsRequestEntry[] = events.map((event, index) => ({
-    Source: options.source,
-    DetailType: event.type,
-    EventBusName: options.busName,
-    Detail: JSON.stringify({
-      eventId: `${record.eventID}-${index}`,
-      occurredAt,
-      companyId: event.companyId,
-      actorId: event.actorId,
-      correlationId: event.correlationId,
-      version: 1,
-      data: Events[event.type].parse(event.data),
-    }),
-  }));
+  const entries = events.map((event, index) =>
+    toEntry(options, event, { eventId: `${record.eventID}-${index}`, occurredAt }),
+  );
 
   const result = await options.eventBridge.send(new PutEventsCommand({ Entries: entries }));
   if (result.FailedEntryCount) {

@@ -21,6 +21,26 @@ export const DocumentFailed = z.object({
   reason: z.string(),
 });
 
+/**
+ * Cuánto lleva indexado un documento. Con `waitingUntil`, está esperando a que vuelva la cuota
+ * diaria de Gemini, y sigue a esa hora.
+ */
+export const DocumentIndexingProgress = z.object({
+  documentId: DocumentId,
+  done: z.number().int().nonnegative(),
+  total: z.number().int().nonnegative(),
+  waitingUntil: z.iso.datetime().optional(),
+});
+
+/** Sus trozos ya están en Pinecone: el documento está listo para responder. */
+export const DocumentIndexed = z.object({
+  documentId: DocumentId,
+  chunks: z.number().int().nonnegative(),
+});
+
+/** No se pudo indexar, con el motivo para enseñarlo. */
+export const DocumentIndexFailed = z.object({ documentId: DocumentId, reason: z.string() });
+
 /** El formato de text.json: la página 1 es `pages[0]`. */
 export const DocumentText = z.object({ pages: z.array(z.string()) });
 export type DocumentText = z.infer<typeof DocumentText>;
