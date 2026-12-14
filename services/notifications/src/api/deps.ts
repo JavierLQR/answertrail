@@ -2,8 +2,10 @@
 // suscripciones de webhook en SSM y el registro de entregas.
 import { randomBytes } from 'node:crypto';
 import { createAccessTokenVerifier, type Verify } from '@answertrail/auth';
-import { awsClientConfig, getParameter, lazy, loadConfig } from '@answertrail/lambda';
+import { publish } from '@answertrail/contracts/bus';
+import { awsClientConfig, getParameter, lazy, loadConfig, logger } from '@answertrail/lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { SSMClient } from '@aws-sdk/client-ssm';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 
@@ -24,7 +26,20 @@ export const getDeps = lazy(async (): Promise<ApiDeps> => {
   const config = loadConfig(ApiConfig);
   const publicKey = await getParameter(config.JWT_PUBLIC_KEY_PARAM);
   const pusher = pusherFrom(config.PUSHER_PARAM);
+  const bus = {
+    eventBridge: new EventBridgeClient(awsClientConfig()),
+    busName: config.EVENT_BUS_NAME,
+    source: 'answertrail.notifications',
+  };
   return {
+    // De mejor esfuerzo: el cambio del webhook ya está hecho; un fallo del bus se apunta y ya.
+    publish: async (event) => {
+      try {
+        await publish(bus, event);
+      } catch (error) {
+        logger.error('No se pudo publicar un evento del historial', { type: event.type, error });
+      }
+    },
     verifyAccessToken: createAccessTokenVerifier(publicKey),
     authorize: async (socketId, channel) =>
       (await pusher.get())?.authorizeChannel(socketId, channel) ?? null,

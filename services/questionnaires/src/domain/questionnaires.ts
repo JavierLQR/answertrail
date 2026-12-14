@@ -175,6 +175,8 @@ export async function exportQuestionnaire(
   }
   const key = exportFile(ref);
   await deps.writeExport(key, bytes);
+  // Quién lo descargó y cuándo, para el historial (fase 4): una persona o un sistema con su llave.
+  await deps.markExported(ref, user.userId, deps.now().toISOString());
   return deps.presignDownload(
     key,
     `${record.fileName.replace(/\.(xlsx|csv)$/i, '')}-respondido.xlsx`,

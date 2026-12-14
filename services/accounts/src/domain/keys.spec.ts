@@ -97,6 +97,17 @@ describe('las llaves de API', () => {
     expect(d.state.keys.size).toBe(1);
   });
 
+  it('fase 4: la llave guarda quién la creó (su id), y borrarla apunta quién la borró', async () => {
+    const deps = fakeDepsWithAna();
+    const { keyId } = await createKey(admin, { name: 'ERP' }, deps);
+    expect(deps.state.keys.get(`acme#${keyId}`)).toMatchObject({
+      createdBy: 'Ana',
+      createdById: 'u_1',
+    });
+    await deleteKey(admin, keyId, deps);
+    expect(deps.state.deletedBy.get(`key#${keyId}`)).toBe('u_1');
+  });
+
   it('borrar: la llave deja de servir; otra empresa no puede borrarla (404) ni verla', async () => {
     const d = deps();
     const { keyId, secret } = await createKey(admin, { name: 'ERP' }, d);

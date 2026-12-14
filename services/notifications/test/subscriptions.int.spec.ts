@@ -50,8 +50,9 @@ describe('las suscripciones en SSM', () => {
     await expect(store.getSubscription('acme')).resolves.toMatchObject({
       url: 'https://nuevo.acme.com/hook',
     });
-    await store.deleteSubscription('acme');
-    await store.deleteSubscription('acme');
+    // true si había una que borrar: el historial cuenta solo esa.
+    await expect(store.deleteSubscription('acme')).resolves.toBe(true);
+    await expect(store.deleteSubscription('acme')).resolves.toBe(false);
     await expect(store.getSubscription('acme')).resolves.toBeUndefined();
   });
 });

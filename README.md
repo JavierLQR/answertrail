@@ -8,7 +8,7 @@ revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
 Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
 corre en LocalStack.
 
-> **Estado:** fases 1, 2 y 3 completas. Ya funcionan el login con Google, la sesión en
+> **Estado:** las cuatro fases completas. Ya funcionan el login con Google, la sesión en
 > cookies, los documentos (subir un PDF, sacar su texto página por página e indexarlo en Pinecone
 > con los embeddings de Gemini) y los cuestionarios: subir un Excel o CSV, leer sus preguntas y
 > responder cada una con la IA, citando documento y página, o dejarla por revisar con el motivo.
@@ -18,9 +18,10 @@ corre en LocalStack.
 > recibe un aviso firmado y se lleva el Excel con su llave. Las invitaciones y el aviso de
 > "cuestionario listo" llegan por correo (Brevo). Cada empresa tiene un plan (Free, Pro, Business,
 > Enterprise) con sus límites: un cuestionario solo se responde si hay cupo para todas sus
-> preguntas, y el admin paga con Stripe en modo test (o cambia el plan a mano). El diseño
-> completo está en [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md),
-> y las decisiones, en [docs/adr](docs/adr).
+> preguntas, y el admin paga con Stripe en modo test (o cambia el plan a mano). Un historial dice
+> quién hizo qué y cuándo. El diseño completo está en
+> [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md), y las decisiones,
+> en [docs/adr](docs/adr).
 
 ## Arrancar en local
 
@@ -43,8 +44,10 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
 2. `npm install`
 3. `npm run up`: levanta LocalStack en el puerto 4566, crea las claves de las sesiones y despliega
    la infra compartida, `accounts`, `documents`, `answering`, `questionnaires`, `notifications`,
-   `emails`, `usage` y `billing` (y el índice de Pinecone, si hay clave). Si tu LocalStack ya tenía personas de antes de
-   la fase 2, `npm run publish-users -- dev` se las da a conocer a `emails`.
+   `emails`, `usage`, `billing` y `audit` (y el índice de Pinecone, si hay clave). Si tu
+   LocalStack ya tenía personas de antes de la fase 4, `npm run publish-users -- dev` se las da a
+   conocer a `audit` (sus nombres, sin anotar que entraron) y, si eran de antes de la fase 2, a
+   `emails`. Repetirlo no hace daño.
 4. Da de alta tu empresa, con el email con el que entrarás en Google:
    `npm run company -- dev <id> "<empresa>" <tu email> "<tu nombre>"`
 5. `npm run web` y abre <http://localhost:3000>. En "Documentos" puedes subir un PDF: pasa a
@@ -67,17 +70,19 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    fallen todos los reintentos de cobro; así un pago fallido acaba en Free. Un cuestionario con más
    preguntas de las que quedan se queda "sin cupo" (la página dice cuántas faltan): compra el
    paquete de 200 y pulsa "Reintentar".
+8. En "Ajustes → Actividad" ves quién hizo qué y cuándo: invitaciones, llaves, documentos,
+   cuestionarios (también lo que descarga un sistema con su llave), el webhook y el plan.
 
 Los atajos llaman a los scripts de `scripts/`, que es donde está explicado cada paso. Desplegar un
 solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answering`,
-`questionnaires`, `notifications`, `emails`, `usage`, `billing`).
+`questionnaires`, `notifications`, `emails`, `usage`, `billing`, `audit`).
 
 **Comprobar el código:**
 - `npm run check`: formato, lint, tipos, tests, Knip y jscpd.
 - `npm run test:int -- <servicio>` (`accounts`, `documents`, `answering`, `questionnaires`,
-  `notifications`, `emails`, `usage` o `billing`): los tests de integración contra tu LocalStack
-  ya desplegado (los de `questionnaires` y `billing` recorren también la saga del cupo, el plan a
-  mano y los webhooks de Stripe firmados). Al
+  `notifications`, `emails`, `usage`, `billing` o `audit`): los tests de integración contra tu
+  LocalStack ya desplegado (los de `questionnaires`, `billing` y `audit` recorren también la saga
+  del cupo, el plan a mano, los webhooks de Stripe firmados y el historial de punta a punta). Al
   terminar borran lo que crearon, salvo sus empresas `it-…` en `accounts` y sus cuestionarios (que
   todavía no se pueden borrar).
 - **Correos de verdad:** en dev, Brevo va en sandbox y no entrega. Para ver uno en tu bandeja,
@@ -100,7 +105,7 @@ solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answerin
 
 ## Arquitectura
 
-![Arquitectura de AnswerTrail, fase 1](docs/architecture/architecture.svg)
+![Arquitectura de AnswerTrail, fases 1 a 4](docs/architecture/architecture.svg)
 
 1. **Entrar.** La web obtiene un token de Google y lo envía a `accounts`. `accounts` comprueba que
    el email es de un usuario o de una invitación, y responde con dos cookies `HttpOnly`: un JWT de
@@ -129,6 +134,9 @@ solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answerin
    es el único que habla con Stripe (Checkout, el portal y sus webhooks firmados) y publica los
    cambios de plan, que `documents` y `accounts` usan para limitar documentos y personas. Ver los
    ADR 0013 y 0014.
+10. **Historial.** `audit` escucha los eventos que importan (los de personas, llaves, Stripe y el
+    sistema) y guarda una entrada por evento, con quién lo hizo: quien borra algo lo apunta la API
+    justo antes, y el relay lo lee del stream. Ver el ADR 0015.
 
 ## Microservicios
 

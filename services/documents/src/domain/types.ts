@@ -18,6 +18,8 @@ export type DocumentRecord = DocumentRef & {
   createdAt: string;
   /** Solo mientras está en PENDING: si el PDF nunca llega, el TTL lo borra (segundos epoch). */
   expiresAt?: number;
+  /** Quién lo borra: se apunta justo antes de borrarlo, y el relay lo lee (fase 4). */
+  deletedBy?: string;
 };
 
 export interface DocumentsStore {
@@ -28,8 +30,8 @@ export interface DocumentsStore {
     companyId: string,
     cursor?: string,
   ): Promise<{ items: DocumentRecord[]; nextCursor: string | null }>;
-  /** false si no existía. */
-  removeDocument(ref: DocumentRef): Promise<boolean>;
+  /** Lo borra, apuntando antes quién. false si no existía. */
+  removeDocument(ref: DocumentRef, deletedBy: string): Promise<boolean>;
   /** Cuántos documentos tiene la empresa, en cualquier estado. */
   countDocuments(companyId: string): Promise<number>;
   /** El límite de documentos de su plan (null: sin límite); sin PlanChanged aún, el de free. */

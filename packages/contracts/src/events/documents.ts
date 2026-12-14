@@ -4,7 +4,10 @@ import { z } from 'zod';
 import { DocumentId } from '../http/documents';
 
 /** Llegó el PDF y se empieza a leer (la web pasa de "En cola" a "Leyendo"). */
-export const DocumentReceived = z.object({ documentId: DocumentId });
+export const DocumentReceived = z.object({
+  documentId: DocumentId,
+  fileName: z.string().optional(),
+});
 
 /** El texto del PDF ya está en S3 (`textKey`, un text.json): answering lo indexa. */
 export const DocumentTextExtracted = z.object({
@@ -15,13 +18,17 @@ export const DocumentTextExtracted = z.object({
 });
 
 /** El documento ya no existe: answering borra sus vectores. */
-export const DocumentDeleted = z.object({ documentId: DocumentId });
+export const DocumentDeleted = z.object({
+  documentId: DocumentId,
+  fileName: z.string().optional(),
+});
 
 /** El documento falló al leerlo o al indexarlo, con el motivo para enseñarlo. */
 export const DocumentFailed = z.object({
   documentId: DocumentId,
   stage: z.enum(['extraction', 'indexing']),
   reason: z.string(),
+  fileName: z.string().optional(),
 });
 
 /**

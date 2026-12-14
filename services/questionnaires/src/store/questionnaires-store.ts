@@ -60,6 +60,8 @@ const questionnaireSchema = item({
   expiresAt: number().optional(),
   approvedBy: string().optional(),
   approvedAt: string().optional(),
+  lastExportedAt: string().optional(),
+  lastExportedBy: string().optional(),
   sheet: number().optional(),
   headerRow: number().optional(),
 });
@@ -79,6 +81,7 @@ const questionSchema = item({
   nextAttemptAt: string().optional(),
   reviewedBy: string().optional(),
   reviewedAt: string().optional(),
+  fileName: string().optional(),
 });
 
 const questionnairesTable = (name?: string, documentClient?: DynamoDBDocumentClient) =>
@@ -209,6 +212,7 @@ export function createQuestionnairesStore(
                   companyId: questionnaire.companyId,
                   correlationId: questionnaire.correlationId,
                   uploadedBy: questionnaire.uploadedBy,
+                  fileName: questionnaire.fileName,
                   row: question.row,
                   text: question.text,
                   status: 'HELD',
@@ -278,6 +282,15 @@ export function createQuestionnairesStore(
         Questionnaire.build(UpdateItemCommand)
           .item({ ...ref, status: 'NO_QUOTA', quotaAvailable: available })
           .options({ condition: { attr: 'status', eq: 'SUBMITTED' } })
+          .send(),
+      );
+    },
+
+    async markExported(ref, by, at) {
+      await ifConditionHolds(
+        Questionnaire.build(UpdateItemCommand)
+          .item({ ...ref, lastExportedAt: at, lastExportedBy: by })
+          .options({ condition: { attr: 'questionnaireId', exists: true } })
           .send(),
       );
     },

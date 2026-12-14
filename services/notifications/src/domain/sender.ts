@@ -71,8 +71,10 @@ export async function sendWebhook(
 
   const now = deps.now();
   const timestamp = Math.floor(now.getTime() / 1000);
-  const { type, eventId: id, occurredAt, data } = event;
-  // El cuerpo es el texto exacto que se firma y se envía.
+  const { type, eventId: id, occurredAt } = event;
+  // El cuerpo es el texto exacto que se firma y se envía, y el contrato con la empresa (ADR 0011):
+  // solo el id del cuestionario, aunque el evento interno traiga más (fileName, fase 4).
+  const data = { questionnaireId: event.data.questionnaireId };
   const body = JSON.stringify({ type, id, occurredAt, data });
   const result = await deps.post(
     subscription.url,

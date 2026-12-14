@@ -13,6 +13,8 @@ export const LiveConfig = z.object({
  */
 export const ApiConfig = z.object({
   TABLE_NAME: z.string(),
+  /** El bus en el que se publica WebhookChanged (el historial, fase 4). */
+  EVENT_BUS_NAME: z.string(),
   JWT_PUBLIC_KEY_PARAM: z.string(),
   PUSHER_PARAM: z.string(),
   WEBHOOKS_PARAM_PREFIX: z.string(),

@@ -93,6 +93,7 @@ export function fakeDeps() {
           companyId: questionnaire.companyId,
           correlationId: questionnaire.correlationId,
           uploadedBy: questionnaire.uploadedBy,
+          fileName: questionnaire.fileName,
           row: q.row,
           text: q.text,
           status: 'HELD',
@@ -119,6 +120,11 @@ export function fakeDeps() {
       return (
         move(ref, ['SUBMITTED'], { status: 'NO_QUOTA', quotaAvailable: available }) !== undefined
       );
+    },
+    async markExported(ref, by, at) {
+      const current = questionnaires.get(key(ref));
+      if (current)
+        questionnaires.set(key(ref), { ...current, lastExportedAt: at, lastExportedBy: by });
     },
     async resubmitQuestionnaire(ref) {
       return move(ref, ['NO_QUOTA'], { status: 'SUBMITTED' });

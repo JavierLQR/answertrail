@@ -75,7 +75,7 @@ export async function deleteDocument(
   deps: DocumentsDeps,
 ): Promise<void> {
   const ref = refOf(user, documentId);
-  if (!(await deps.removeDocument(ref))) throw notFound();
+  if (!(await deps.removeDocument(ref, user.userId))) throw notFound();
   const { original, text } = documentFiles(ref);
   // ponytail: si esto falla, el ítem ya no está y quedan dos archivos huérfanos en S3; una regla
   // de ciclo de vida o un barrido los limpiaría si llega a pasar.

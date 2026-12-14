@@ -107,3 +107,26 @@ describe('toAccountsChange: un cambio crudo del stream → la persona o la invit
     expect(toAccountsChange({ eventName: 'INSERT', newImage: refresh })).toBeUndefined();
   });
 });
+
+describe('toAccountsChange: las llaves (fase 4, para el historial)', () => {
+  it('una llave nueva y una borrada, con quién (su id) y sin perder su nombre', () => {
+    const image = {
+      PK: 'COMPANY#acme',
+      SK: 'KEY#k_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
+      type: 'key',
+      name: 'ERP',
+      prefix: 'at_abc…',
+      hash: 'h',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: 'Ana',
+      createdById: 'u_1',
+    };
+    expect(toAccountsChange({ eventName: 'INSERT', newImage: image })).toMatchObject({
+      kind: 'key',
+      new: { companyId: 'acme', keyId: 'k_01KCB8Z7V3M4N5P6Q7R8S9T0VW', createdById: 'u_1' },
+    });
+    expect(
+      toAccountsChange({ eventName: 'REMOVE', oldImage: { ...image, deletedBy: 'u_3' } }),
+    ).toMatchObject({ kind: 'key', old: { name: 'ERP', deletedBy: 'u_3' } });
+  });
+});

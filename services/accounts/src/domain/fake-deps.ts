@@ -28,6 +28,8 @@ type FakeState = {
   refresh: Map<string, RefreshRecord>;
   /** companyId → su límite de personas (null: sin límite); sin ficha, el de free. */
   seatLimits: Map<string, number | null>;
+  /** Quién borró cada ficha (fase 4): `invite#<email>`, `user#<userId>` o `key#<keyId>`. */
+  deletedBy: Map<string, string>;
 };
 
 function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
@@ -40,6 +42,7 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
     companies: new Map(),
     refresh: new Map(),
     seatLimits: new Map(),
+    deletedBy: new Map(),
   };
   let tokens = 0;
   let userIds = 100;
@@ -87,10 +90,12 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
       state.emails.set(email, { kind: 'user', companyId, userId: user.userId });
       return user;
     },
-    deleteInvite: async (companyId, email) => {
+    deleteInvite: async (companyId, email, cancelledBy) => {
       const record = state.emails.get(email);
       if (record?.kind === 'invite' && record.companyId === companyId) state.emails.delete(email);
-      return state.invites.delete(`${companyId}#${email}`);
+      const deleted = state.invites.delete(`${companyId}#${email}`);
+      if (deleted) state.deletedBy.set(`invite#${email}`, cancelledBy);
+      return deleted;
     },
     removeUser: async (companyId, userId, removedBy) => {
       const user = state.users.get(`${companyId}#${userId}`);
@@ -98,6 +103,7 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
       if (state.users.get(`${companyId}#${removedBy}`)?.role !== 'admin') return 'not-admin';
       state.users.delete(`${companyId}#${userId}`);
       state.emails.delete(user.email);
+      state.deletedBy.set(`user#${userId}`, removedBy);
       return 'removed';
     },
     listKeys: async (companyId) =>
@@ -108,11 +114,12 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
       state.keyHashes.set(key.hash, { companyId: key.companyId, keyId: record.keyId });
       return record;
     },
-    deleteKey: async (companyId, keyId) => {
+    deleteKey: async (companyId, keyId, deletedBy) => {
       const key = state.keys.get(`${companyId}#${keyId}`);
       if (!key) return false;
       state.keys.delete(`${companyId}#${keyId}`);
       state.keyHashes.delete(key.hash);
+      state.deletedBy.set(`key#${keyId}`, deletedBy);
       return true;
     },
     findKey: async (hash) => state.keyHashes.get(hash),

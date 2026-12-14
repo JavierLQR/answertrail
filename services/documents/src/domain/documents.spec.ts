@@ -61,6 +61,13 @@ describe('la lógica de documents', () => {
     expect(removedFiles).toHaveLength(1);
   });
 
+  it('fase 4: deleteDocument apunta quién lo borró (para el historial)', async () => {
+    const { deps, deletedBy } = fakeDeps();
+    const { document } = await startUpload(ana, body, deps);
+    await deleteDocument(ana, document.id, deps);
+    expect(deletedBy.get(`acme/${document.id}`)).toBe('u_ana');
+  });
+
   it('deleteDocument con el id de otra empresa: 404 y el documento sigue ahí', async () => {
     const { deps, documents } = fakeDeps();
     const { document } = await startUpload(ana, body, deps);

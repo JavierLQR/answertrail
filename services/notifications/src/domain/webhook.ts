@@ -3,6 +3,7 @@
 import { isIP } from 'node:net';
 import type { Principal } from '@answertrail/auth';
 import type {
+  OutgoingEvent,
   WebhookBody,
   WebhookResponse,
   WebhookSaved,
@@ -30,11 +31,17 @@ export const Subscription = z.object({
 export type Subscription = z.infer<typeof Subscription>;
 
 export interface WebhookDeps {
+  /**
+   * Publica un evento para el historial (fase 4). De mejor esfuerzo: el cambio ya está hecho, así
+   * que si el bus falla se apunta en el log y no rompe la petición.
+   */
+  publish(event: OutgoingEvent): Promise<void>;
   getSubscription(companyId: string): Promise<Subscription | undefined>;
   /** La crea solo si no hay ninguna: false si otra petición la creó antes. */
   createSubscription(companyId: string, subscription: Subscription): Promise<boolean>;
   saveSubscription(companyId: string, subscription: Subscription): Promise<void>;
-  deleteSubscription(companyId: string): Promise<void>;
+  /** false si no había ninguna que borrar. */
+  deleteSubscription(companyId: string): Promise<boolean>;
   /** Un secreto nuevo: "whsec_" y 24 bytes al azar en base64 (Standard Webhooks). */
   newSecret(): string;
   now(): Date;
@@ -109,6 +116,21 @@ export async function getWebhook(
 // ponytail: leer, cambiar y guardar en SSM no es atómico; dos admins a la vez (cambiar la URL y
 // rotar) se pisan y gana el último. Un parámetro con versión condicionada si llega a pasar.
 
+/** El historial (fase 4): quién guardó, quitó o rotó el webhook. Nunca lleva el secreto. */
+const announce = (
+  principal: Principal,
+  action: 'saved' | 'deleted' | 'secret-rotated',
+  url: string | null,
+  deps: WebhookDeps,
+) =>
+  deps.publish({
+    type: 'WebhookChanged',
+    companyId: principal.companyId,
+    actorId: principal.userId,
+    correlationId: `webhook:${principal.companyId}`,
+    data: { action, url },
+  });
+
 /** PUT /webhook: la primera vez crea el secreto y lo devuelve; después solo cambia la URL. */
 export async function saveWebhook(
   principal: Principal,
@@ -128,6 +150,7 @@ export async function saveWebhook(
     // Sin pisar: si otra pestaña la acaba de crear, su secreto es el que vale y aquí solo cambia
     // la URL (sin enseñar un secreto que nunca firmaría).
     if (await deps.createSubscription(companyId, created)) {
+      await announce(principal, 'saved', body.url, deps);
       return { webhook: toView(created, now), secret };
     }
   }
@@ -135,12 +158,22 @@ export async function saveWebhook(
   if (!existing) throw notFound(); // la borraron entre medias
   const subscription: Subscription = { ...existing, url: body.url };
   await deps.saveSubscription(companyId, subscription);
+  await announce(principal, 'saved', body.url, deps);
   return { webhook: toView(subscription, now), secret: null };
 }
 
-/** DELETE /webhook: deja de avisar. Borrar dos veces da lo mismo. */
+/**
+ * DELETE /webhook: deja de avisar. Borrar dos veces da lo mismo (y el historial lo cuenta una). La
+ * URL que se quita va al historial si se puede leer; si SSM o KMS fallan, se borra igual: es la
+ * salida cuando leerla no funciona.
+ */
 export async function deleteWebhook(principal: Principal, deps: WebhookDeps): Promise<void> {
-  await deps.deleteSubscription(principal.companyId);
+  const { companyId } = principal;
+  const url = await deps.getSubscription(companyId).then(
+    (subscription) => subscription?.url ?? null,
+    () => null,
+  );
+  if (await deps.deleteSubscription(companyId)) await announce(principal, 'deleted', url, deps);
 }
 
 /**
@@ -168,5 +201,6 @@ export async function rotateSecret(principal: Principal, deps: WebhookDeps): Pro
     ],
   };
   await deps.saveSubscription(principal.companyId, subscription);
+  await announce(principal, 'secret-rotated', current.url, deps);
   return { webhook: toView(subscription, now), secret };
 }

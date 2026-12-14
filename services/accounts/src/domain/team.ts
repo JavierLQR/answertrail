@@ -74,7 +74,7 @@ async function checkSeats(companyId: string, now: number, deps: Deps): Promise<v
 /** DELETE /team/invites/{email}. */
 export async function cancelInvite(principal: Principal, email: string, deps: Deps): Promise<void> {
   await currentAdmin(principal, deps);
-  if (!(await deps.deleteInvite(principal.companyId, email.toLowerCase()))) {
+  if (!(await deps.deleteInvite(principal.companyId, email.toLowerCase(), principal.userId))) {
     throw new HttpError(404, 'invite-not-found', 'No hay una invitación para ese email');
   }
 }

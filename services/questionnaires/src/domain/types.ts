@@ -28,6 +28,9 @@ export type QuestionnaireRecord = QuestionnaireRef & {
   approvedAt?: string;
   /** Cuántas preguntas quedaban cuando se quedó sin cupo (NO_QUOTA): la web dice cuántas faltan. */
   quotaAvailable?: number;
+  /** La última descarga del Excel: cuándo y quién (una persona o `key:<keyId>`), para el historial. */
+  lastExportedAt?: string;
+  lastExportedBy?: string;
   /** Dónde estaban las preguntas (para exportar): la hoja, desde 0, y la fila de la cabecera, desde 1. */
   sheet?: number;
   headerRow?: number;
@@ -50,6 +53,8 @@ export type QuestionRecord = {
   nextAttemptAt?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+  /** El nombre del archivo del cuestionario, para el historial (fase 4; no en las de antes). */
+  fileName?: string;
 };
 
 /** El resultado de una pregunta, tal como llega en QuestionAnswered. */
@@ -100,6 +105,8 @@ export interface QuestionnairesStore {
   releaseQuestions(ref: QuestionnaireRef): Promise<number>;
   /** SUBMITTED → NO_QUOTA: no hubo cupo; apunta cuántas quedaban. */
   blockQuestionnaire(ref: QuestionnaireRef, available: number): Promise<boolean>;
+  /** Apunta la última descarga del Excel: cuándo y quién (el relay publica QuestionnaireExported). */
+  markExported(ref: QuestionnaireRef, by: string, at: string): Promise<void>;
   /** NO_QUOTA → SUBMITTED (reintentar tras comprar el paquete). La cabecera nueva, o undefined. */
   resubmitQuestionnaire(ref: QuestionnaireRef): Promise<QuestionnaireRecord | undefined>;
   /** PENDING o PARSING → FAILED con su motivo. */

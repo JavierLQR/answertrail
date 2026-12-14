@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { lastError } from '@/lib/last-error';
+import { INTERVAL_LABELS, PLAN_LABELS } from '@/lib/plan-labels';
 import { cn } from '@/lib/utils';
 
 import { usePlanActions } from '../mutations/use-plan-actions';
@@ -24,9 +25,7 @@ import {
   billingNote,
   canChoosePlan,
   formatUsd,
-  INTERVAL_LABELS,
   limitText,
-  PLAN_LABELS,
   planErrorText,
   usagePercent,
 } from '../services/plan';

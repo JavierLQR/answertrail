@@ -18,6 +18,8 @@ export function fakeDeps() {
   const files = new Map<string, Uint8Array | DocumentText>();
   const presigned: { key: string; size: number }[] = [];
   const removedFiles: string[][] = [];
+  /** Quién borró cada documento (fase 4), por `<companyId>/<documentId>`. */
+  const deletedBy = new Map<string, string>();
   const limits = new Map<string, { limit: number | null; planAt: string }>();
   let counter = 0;
 
@@ -48,8 +50,10 @@ export function fakeDeps() {
       const items = all.slice(0, 25);
       return { items, nextCursor: all.length > 25 ? items[24]!.documentId : null };
     },
-    async removeDocument(ref) {
-      return documents.delete(key(ref));
+    async removeDocument(ref, by) {
+      const removed = documents.delete(key(ref));
+      if (removed) deletedBy.set(key(ref), by);
+      return removed;
     },
     async countDocuments(companyId) {
       return [...documents.values()].filter((d) => d.companyId === companyId).length;
@@ -105,5 +109,5 @@ export function fakeDeps() {
     now: () => new Date('2026-12-13T12:00:00Z'),
   };
 
-  return { deps, documents, files, presigned, removedFiles };
+  return { deps, documents, files, presigned, removedFiles, deletedBy };
 }

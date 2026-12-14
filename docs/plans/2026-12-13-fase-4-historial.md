@@ -74,7 +74,8 @@ exportar el historial; buscar dentro de él; los inicios de sesión.
 3. **Lo que se borra no se lleva quién lo hizo:** quitar a alguien, cancelar una invitación, borrar
    una llave o un documento dejan su actor y su nombre en el historial. Tests: Tareas 2, 3 y 10.
 4. **Un actor que `audit` no conoce** (una persona de antes de la fase 4, una llave borrada) no
-   rompe la página: sale "alguien" o la llave por su id. Tests: Tareas 7 y 8.
+   rompe la página: sale "Alguien" o "Una llave de API" (el id de una llave no sale en ningún
+   otro sitio: la página de llaves enseña el prefijo). Tests: Tareas 7 y 8.
 5. **Una expiración (TTL) o aceptar una invitación** no se anotan como "cancelada". Tests: Tarea 2.
 
 ---

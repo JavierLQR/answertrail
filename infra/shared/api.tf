@@ -15,6 +15,7 @@ locals {
     emails         = { service = "emails", public = true } # la baja: se abre desde un correo, sin sesión
     usage          = { service = "usage", public = false }
     billing        = { service = "billing", public = false }
+    audit          = { service = "audit", public = false }
   }
 
   # Una ruta sin sesión dentro de un prefijo que la pide: el webhook de Stripe no trae cookie (lo

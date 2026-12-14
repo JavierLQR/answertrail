@@ -99,6 +99,16 @@ describe('el envío del webhook', () => {
     ]);
   });
 
+  it('el cuerpo es el contrato con la empresa (ADR 0011): solo el questionnaireId, aunque el evento traiga más', async () => {
+    const { deps, sent } = fakeSender({ subscription });
+    const withFileName = {
+      ...approved,
+      data: { questionnaireId: QNR, fileName: 'seguridad.xlsx' },
+    };
+    await sendWebhook(withFileName, attempt().delivery, deps);
+    expect(JSON.parse(sent[0]!.body).data).toEqual({ questionnaireId: QNR });
+  });
+
   it('una empresa sin webhook: no se envía ni se apunta nada', async () => {
     const { deps, sent, saved } = fakeSender();
     await expect(sendWebhook(approved, attempt().delivery, deps)).resolves.toBe('no-webhook');

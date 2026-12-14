@@ -168,7 +168,7 @@ el authorizer no se ejecuta, así que cada servicio verifica el JWT con su propi
 | `emails` | 2 | plantillas, contactos, registro de envíos y bajas | `consumer`, `api` (solo la baja) *(fase 2)* |
 | `usage` | 3 | contadores, límites y coste estimado | se detalla en su fase |
 | `billing` | 3 | plan, suscripción y pagos con Stripe | se detalla en su fase |
-| `audit` | 4 | el historial: quién hizo qué y cuándo | se detalla en su fase |
+| `audit` | 4 | el historial: quién hizo qué y cuándo | `consumer`, `api` *(fase 4)* |
 
 - **`infra/shared`:** API Gateway REST, bus EventBridge, bucket de la web y tema SNS de alarmas.
 - **Fuera:** Google, Pusher, Gemini, Pinecone, Brevo, Stripe y `acme-webhooks`.
@@ -195,9 +195,10 @@ Terraform en el mismo LocalStack.
 | `usage` *(fase 3)* | `GET /usage` (cualquier persona de la empresa) |
 | `billing` *(fase 3)* | `GET /billing`, `POST /billing/checkout`, `POST /billing/pack`, `POST /billing/portal` (solo admin); `POST /billing/webhook` (sin sesión: la protege la firma de Stripe) |
 | `questionnaires` *(fase 3)* | `POST /questionnaires/{id}/retry` (uno "sin cupo" vuelve a pedirlo) |
+| `audit` *(fase 4)* | `GET /audit?cursor=…` (solo admin) |
 
 **Roles** *(mía)*:
-- `admin`: equipo, llaves, webhook y, desde la fase 3, el plan.
+- `admin`: equipo, llaves, webhook y, desde la fase 3, el plan; desde la fase 4, el historial.
 - `member`: todo lo demás, incluido aprobar.
 - `system` (decidido con el usuario): la llave de API de un sistema. Solo lee cuestionarios y
   exporta los aprobados. Ver Auth.
@@ -212,7 +213,8 @@ Terraform en el mismo LocalStack.
   - se revisan y corrigen las marcadas;
   - se aprueba y se exporta.
 - **Solo para admin:** equipo, llaves y webhook; *(fase 3)* el plan: estado, uso del mes, créditos,
-  coste estimado, cambiar de plan, el paquete y el portal de Stripe.
+  coste estimado, cambiar de plan, el paquete y el portal de Stripe; *(fase 4)* la actividad:
+  cuándo, quién y qué, lo más nuevo primero.
 
 La exportación estática no admite rutas dinámicas sin conocerlas al compilar. Por eso las páginas de
 detalle van por query, por ejemplo `/cuestionario?id=q_123`.
@@ -231,7 +233,7 @@ detalle van por query, por ejemplo `/cuestionario?id=q_123`.
 | `DocumentIndexingProgress` | answering | notifications/live | documentId, done, total | 1 |
 | `DocumentIndexed` | answering | documents/indexed, notifications/live | documentId, trozos | 1 |
 | `DocumentIndexFailed` | answering | documents/indexed, notifications/live | documentId, motivo | 1 |
-| `DocumentDeleted` | documents | answering/indexer | documentId | 1 |
+| `DocumentDeleted` | documents | answering/indexer, audit *(fase 4)* | documentId (*fase 4:* el nombre del archivo; el actor es quien lo borró) | 1 |
 | `DocumentFailed` *(mía)* | documents | notifications/live | documentId, etapa (`extraction` o `indexing`), motivo | 1 |
 | `QuestionnaireReceived` *(paso 5)* | questionnaires | notifications/live | questionnaireId (llegó el archivo: "Leyendo") | 1 |
 | `QuestionnaireParsed` *(mía)* | questionnaires | notifications/live | questionnaireId, total | 1 |
@@ -241,7 +243,7 @@ detalle van por query, por ejemplo `/cuestionario?id=q_123`.
 | `QuestionnaireReady` | questionnaires | notifications/live | questionnaireId, respondidas, a revisar | 1 |
 | `QuestionnaireFailed` | questionnaires | notifications/live | questionnaireId, motivo | 1 |
 | `QuestionnaireApproved` | questionnaires | notifications/sender | questionnaireId | 1 |
-| `UserInvited`, `UserJoined`, `UserRemoved` | accounts | emails | usuario, email, rol (*fase 2:* `UserInvited` lleva también caducidad y los nombres de quien invita y de la empresa) | 2 |
+| `UserInvited`, `UserJoined`, `UserRemoved` | accounts | emails, audit *(fase 4)* | usuario, email, rol (*fase 2:* `UserInvited` lleva también caducidad y los nombres de quien invita y de la empresa; *fase 4:* el actor de `UserJoined` es quien entra, y el de `UserRemoved`, quien lo quitó) | 2 |
 | `QuestionnaireSubmitted` | questionnaires | usage, notifications/live *(fase 3)* | questionnaireId, número de preguntas | 3 |
 | `QuotaReserved`, `QuotaRejected` | usage | questionnaires/quota | questionnaireId, preguntas (y las que quedaban, si no hubo cupo) | 3 |
 | `QuestionnaireOutOfQuota` *(decidido en la fase 3)* | questionnaires | notifications/live | questionnaireId (quedó "sin cupo"; lo publica su relay tras escribirlo) | 3 |
@@ -249,7 +251,13 @@ detalle van por query, por ejemplo `/cuestionario?id=q_123`.
 | `PlanChanged` | billing | usage, documents/limits, accounts/limits *(fase 3)* | plan, periodo, límites, fin de la prueba | 3 |
 | `CreditsPurchased` | billing | usage | créditos | 3 |
 | `TrialWillEnd`, `PaymentFailed` | billing | emails | plan, fecha | 3 |
-| todos | — | audit | — | 4 |
+| `InviteCancelled`, `ApiKeyCreated`, `ApiKeyDeleted` *(fase 4)* | accounts | audit | el email; el id y el nombre de la llave | 4 |
+| `QuestionReviewed`, `QuestionnaireExported` *(fase 4)* | questionnaires | audit | el cuestionario (y la pregunta y su fila), el nombre del archivo | 4 |
+| `WebhookChanged` *(fase 4)* | notifications | audit | guardado, quitado o secreto rotado, y la URL (al quitarlo, la que se quitó si se pudo leer; nunca el secreto) | 4 |
+| los auditables (`AUDITED_EVENTS`) *(decidido en la fase 4)* | — | audit | — | 4 |
+
+*(fase 4)* Los eventos de documentos y cuestionarios llevan además el nombre del archivo
+(`fileName`, opcional). El webhook a la empresa no cambia: sigue llevando solo `questionnaireId`.
 
 Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 - desde la fase 2, `emails` también escucha `QuestionnaireReady`;
@@ -592,9 +600,9 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 | PK | SK | Qué es | Datos |
 |---|---|---|---|
 | `COMPANY#acme` | `PROFILE` | la empresa | nombre, fecha de alta |
-| `COMPANY#acme` | `USER#u_7` | un miembro | email, nombre, rol |
-| `COMPANY#acme` | `INVITE#bob@acme.com` | una invitación pendiente | rol, quién invitó, `expiresAt` |
-| `COMPANY#acme` | `KEY#k_1` | una llave, sin el secreto | nombre, prefijo `at_ab12…`, fecha |
+| `COMPANY#acme` | `USER#u_7` | un miembro | email, nombre, rol (*fase 4:* `removedBy`, justo antes de quitarlo) |
+| `COMPANY#acme` | `INVITE#bob@acme.com` | una invitación pendiente | rol, quién invitó, `expiresAt` (*fase 4:* `cancelledBy`, justo antes de cancelarla) |
+| `COMPANY#acme` | `KEY#k_1` | una llave, sin el secreto | nombre, prefijo `at_ab12…`, fecha (*fase 4:* quién la creó, `createdById`, y `deletedBy`, justo antes de borrarla) |
 | `EMAIL#ana@acme.com` | `EMAIL` | ficha de búsqueda por email | empresa, usuario o "invitado", rol |
 | `KEYHASH#9f2c…` | `KEY` | ficha de búsqueda por llave | empresa, id de la llave |
 | `REFRESH#4b1e…` | `REFRESH` | un refresh token vivo | empresa, usuario, `expiresAt` |
@@ -659,7 +667,8 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
   - de `EXTRACTING` a `INDEXING`: publica `DocumentTextExtracted`;
   - si se borra el ítem: publica `DocumentDeleted`, salvo si estaba en `PENDING` (una subida
     abandonada que borra el TTL: nadie más sabe de ella). Hasta la fase 4, su `actorId` va en
-    `null` *(decidido al planificar el paso 2)*;
+    `null` *(decidido al planificar el paso 2)*; desde la fase 4 es quien lo borró (la API lo apunta
+    en la ficha justo antes, ADR 0015);
   - al pasar a `FAILED`, en cualquier etapa: publica `DocumentFailed`, para que la web no se quede
     en "leyendo" con un PDF sin texto *(mía, a raíz del revisor)*.
 - **S3:** `companies/<companyId>/documents/<documentId>/original.pdf` y `…/text.json`. Lo de una
@@ -688,8 +697,8 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
 
 | PK | SK | Qué es | Datos |
 |---|---|---|---|
-| `COMPANY#acme` | `QNR#<ulid>` | la cabecera | nombre, estado, `total`, `done`, `toReview`, quién lo subió, fecha, archivo original y exportado en S3, `expiresAt` mientras está en `PENDING` |
-| `QNR#<ulid>` | `Q#0042` | una pregunta | `companyId`, fila del Excel, texto, estado, respuesta, citas (documento y página), motivo, quién la revisó |
+| `COMPANY#acme` | `QNR#<ulid>` | la cabecera | nombre, estado, `total`, `done`, `toReview`, quién lo subió, fecha, archivo original y exportado en S3, `expiresAt` mientras está en `PENDING` (*fase 4:* la última descarga, `lastExportedAt` y `lastExportedBy`) |
+| `QNR#<ulid>` | `Q#0042` | una pregunta | `companyId`, fila del Excel, texto, estado, respuesta, citas (documento y página), motivo, quién la revisó (*fase 4:* el nombre del archivo, `fileName`) |
 
 - **Dos particiones.** La cabecera vive con la empresa, para listar. Las preguntas viven en el cajón
   del cuestionario, para leerlas juntas. Si colgaran de la empresa, listar los cuestionarios traería
@@ -715,8 +724,10 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
   - pasa a `APPROVED`: `QuestionnaireApproved`;
   - pasa a `FAILED`: `QuestionnaireFailed`.
 
-  Ignora los cambios de la cabecera en los que el estado no cambia, que son los del contador. Usa un
-  lote de 1.000, porque el stream es lento con muchos registros (lo vimos en el importador).
+  Ignora los cambios de la cabecera en los que el estado no cambia, que son los del contador,
+  salvo (fase 4) una descarga nueva (`lastExportedAt`): `QuestionnaireExported`. Y una pregunta con
+  un `reviewedAt` nuevo publica `QuestionReviewed` (fase 4). Usa un lote de 1.000, porque el stream
+  es lento con muchos registros (lo vimos en el importador).
 - **En la fase 3**, con la saga, `QuestionReceived` sale al llegar `QuotaReserved` y no al crear
   las preguntas.
 - **S3:** `companies/<companyId>/questionnaires/<id>/original.xlsx` y `…/export.xlsx`.
@@ -847,9 +858,29 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
 - El relay de documents ignora todo lo que no sea un documento (esta ficha también pasa por su
   stream).
 
-### Fase 4
+### `audit` (decidido en la fase 4)
 
-Pendiente: se diseña al llegar a la fase.
+| # | Cuándo | Qué hay que leer | Cómo |
+|---|---|---|---|
+| H1 | `GET /audit` | las entradas de la empresa, primero las más nuevas, de 25 en 25 | `Query` `COMPANY#<id>` con `AT#` al revés y cursor |
+| H2 | `GET /audit` | los nombres de quien actúa en la empresa | `Query` `COMPANY#<id>` con `ACTOR#` |
+
+| PK | SK | Datos |
+|---|---|---|
+| `COMPANY#acme` | `AT#<occurredAt>#<eventId>` | el tipo del evento (`eventType`), quién (`actorId`, o nada), el `correlationId`, sus datos tal cual, `expiresAt` (un año) |
+| `COMPANY#acme` | `ACTOR#<userId>` o `ACTOR#key:<keyId>` | nombre, tipo (persona o llave) |
+
+- Una entrada se escribe con una condición sobre su `eventId`: un evento repetido no la duplica.
+- Un `UserJoined` solo anota "entró" si lo firma la propia persona (así lo publica el relay):
+  `publish-users.sh` vuelve a publicar a las que ya estaban sin autor, y de esas solo se aprende el
+  nombre.
+- Quién borra algo lo apunta la API en la ficha justo antes de borrarla (`removedBy`, `cancelledBy`,
+  `deletedBy`, en `accounts` y `documents`), y el relay lo lee de la imagen vieja (ADR 0015). El
+  borrado exige esa marca (si otro admin la pisa, el borrado es el suyo), y aceptar una invitación
+  exige que no la tenga.
+- El tipo (`eventType`) se guarda y se lee como texto: una entrada de un tipo que se retire se sigue
+  listando. Los hitos del sistema (`SYSTEM_EVENTS`) salen sin actor en `GET /audit`.
+- Dentro de un mismo segundo el orden no está garantizado (el stream da la hora al segundo).
 
 ## Buenas prácticas
 

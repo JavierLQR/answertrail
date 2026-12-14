@@ -36,6 +36,8 @@ const documentSchema = item({
   correlationId: string(),
   createdAt: string(),
   expiresAt: number().optional(),
+  // Quién lo borra (fase 4): se apunta justo antes de borrarlo y el relay lo lee del stream.
+  deletedBy: string().optional(),
 });
 
 const documentsTable = (name?: string, documentClient?: DynamoDBDocumentClient) =>
@@ -150,11 +152,20 @@ export function createDocumentsStore(
       return toPage(Items, (document) => document.documentId);
     },
 
-    removeDocument(ref: DocumentRef): Promise<boolean> {
+    async removeDocument(ref: DocumentRef, deletedBy: string): Promise<boolean> {
+      // Quién lo borra, en la ficha antes de borrarla: el relay lo lee de la imagen vieja. Si otro
+      // lo marca después, el borrado es el suyo.
+      const marked = await ifConditionHolds(
+        Document.build(UpdateItemCommand)
+          .item({ ...ref, deletedBy })
+          .options({ condition: { attr: 'documentId', exists: true } })
+          .send(),
+      );
+      if (!marked) return false;
       return ifConditionHolds(
         Document.build(DeleteItemCommand)
           .key(ref)
-          .options({ condition: { attr: 'documentId', exists: true } })
+          .options({ condition: { attr: 'deletedBy', eq: deletedBy } })
           .send(),
       );
     },

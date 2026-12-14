@@ -10,6 +10,7 @@ import { EntityFormatter } from 'dynamodb-toolbox/entity/actions/format';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
 import { GetItemCommand } from 'dynamodb-toolbox/entity/actions/get';
 import { PutItemCommand } from 'dynamodb-toolbox/entity/actions/put';
+import { UpdateItemCommand } from 'dynamodb-toolbox/entity/actions/update';
 import { ConditionCheck } from 'dynamodb-toolbox/entity/actions/transactCheck';
 import { DeleteTransaction } from 'dynamodb-toolbox/entity/actions/transactDelete';
 import { PutTransaction } from 'dynamodb-toolbox/entity/actions/transactPut';
@@ -66,6 +67,8 @@ const userEntity = (table: AccountsTable) =>
       email: string(),
       name: string(),
       role: role(),
+      // Quién la quita: se apunta justo antes de borrarla, y el relay lo lee (fase 4).
+      removedBy: string().optional(),
     }),
   });
 
@@ -83,11 +86,34 @@ const inviteEntity = (table: AccountsTable) =>
       expiresAt: number(),
       invitedByName: string().optional(),
       companyName: string().optional(),
+      // Quién la cancela (fase 4): aceptarla o que caduque no lo llevan.
+      cancelledBy: string().optional(),
+    }),
+  });
+
+// Una llave de API (A4): sin su secreto, solo su huella y su principio. Quién la creó y quién la
+// borra (sus userId) son para el historial (fase 4).
+const keyEntity = (table: AccountsTable) =>
+  new Entity({
+    name: 'key',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: pk('COMPANY'),
+      keyId: string().key().savedAs('SK').transform(prefix('KEY')),
+      name: string(),
+      prefix: string(),
+      hash: string(),
+      createdAt: string(),
+      createdBy: string().optional(),
+      createdById: string().optional(),
+      deletedBy: string().optional(),
     }),
   });
 
 const userImage = userEntity(accountsTable()).build(EntityFormatter);
 const inviteImage = inviteEntity(accountsTable()).build(EntityFormatter);
+const keyImage = keyEntity(accountsTable()).build(EntityFormatter);
 
 /** Un cambio crudo del stream → la persona o la invitación, leída con el esquema de la tabla. */
 export function toAccountsChange({
@@ -104,6 +130,14 @@ export function toAccountsChange({
   if (type === 'invite') {
     const read = (image?: Record<string, unknown>) => image && inviteImage.format(image);
     return { kind: 'invite', eventName, old: read(oldImage), new: read(newImage) };
+  }
+  if (type === 'key') {
+    const read = (image?: Record<string, unknown>) => {
+      if (!image) return undefined;
+      const key = keyImage.format(image);
+      return { ...key, createdBy: key.createdBy ?? null };
+    };
+    return { kind: 'key', eventName, old: read(oldImage), new: read(newImage) };
   }
   return undefined;
 }
@@ -156,20 +190,7 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
 
   const Invite = inviteEntity(table);
 
-  const Key = new Entity({
-    name: 'key',
-    table,
-    timestamps: false,
-    schema: item({
-      companyId: pk('COMPANY'),
-      keyId: string().key().savedAs('SK').transform(prefix('KEY')),
-      name: string(),
-      prefix: string(),
-      hash: string(),
-      createdAt: string(),
-      createdBy: string().optional(),
-    }),
-  });
+  const Key = keyEntity(table);
 
   // La ficha de búsqueda por la huella de una llave (A3): de qué empresa es y qué llave.
   const KeyHash = new Entity({
@@ -296,7 +317,8 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
     /**
      * Acepta la invitación en una transacción: borra INVITE#, crea el USER# y reescribe la ficha de
      * email como de una persona (sin expiresAt, así el TTL ya no la toca). Si la invitación ya no
-     * está, o la ficha ya no es una invitación de esta empresa, no cambia nada.
+     * está, alguien la está cancelando (lleva cancelledBy) o la ficha ya no es una invitación de esta
+     * empresa, no cambia nada.
      */
     async acceptInvite(
       invite: { companyId: string; email: string; role: UserRecord['role']; expiresAt: number },
@@ -309,7 +331,14 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
           execute(
             Invite.build(DeleteTransaction)
               .key({ companyId, email })
-              .options({ condition: { attr: 'email', exists: true } }),
+              .options({
+                condition: {
+                  and: [
+                    { attr: 'email', exists: true },
+                    { attr: 'cancelledBy', exists: false },
+                  ],
+                },
+              }),
             User.build(PutTransaction).item(user),
             // La ficha tiene que ser aún la invitación que se leyó: si el admin la cambió (otro rol,
             // otra fecha), no se acepta con lo viejo.
@@ -336,10 +365,18 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
 
     /**
      * Cancela una invitación. Primero su ficha de email, solo si aún es una invitación de esta
-     * empresa (pudo caducar y ser ahora de otra); después el INVITE#. Si se corta entre los dos, el
-     * admin la sigue viendo y la vuelve a cancelar.
+     * empresa (pudo caducar y ser ahora de otra); después el INVITE#, solo si la última marca es de
+     * quien cancela: si otro admin la marcó después, la cancelación es la suya. Si se corta entre
+     * medias, el admin la sigue viendo y la vuelve a cancelar (o la invita de nuevo).
      */
-    async deleteInvite(companyId: string, email: string): Promise<boolean> {
+    async deleteInvite(companyId: string, email: string, cancelledBy: string): Promise<boolean> {
+      // Quién la cancela, en la ficha antes de borrarla: el relay lo lee de la imagen vieja.
+      await ifConditionHolds(
+        Invite.build(UpdateItemCommand)
+          .item({ companyId, email, cancelledBy })
+          .options({ condition: { attr: 'email', exists: true } })
+          .send(),
+      );
       await ifConditionHolds(
         Email.build(DeleteItemCommand)
           .key({ email })
@@ -356,7 +393,7 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
       return ifConditionHolds(
         Invite.build(DeleteItemCommand)
           .key({ companyId, email })
-          .options({ condition: { attr: 'email', exists: true } })
+          .options({ condition: { attr: 'cancelledBy', eq: cancelledBy } })
           .send(),
       );
     },
@@ -374,11 +411,21 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
       return retryOnConflict(async () => {
         const { Item } = await User.build(GetItemCommand).key({ companyId, userId }).send();
         if (!Item) return 'not-found';
+        // Quién la quita, en la ficha antes de borrarla (fase 4). Si después la transacción no
+        // borra (quien quita ya no es admin, u otro admin la marcó después: entonces la quita él),
+        // la persona sigue y la marca se pisa la próxima vez.
+        const marked = await ifConditionHolds(
+          User.build(UpdateItemCommand)
+            .item({ companyId, userId, removedBy })
+            .options({ condition: { attr: 'userId', exists: true } })
+            .send(),
+        );
+        if (!marked) return 'not-found';
         try {
           await execute(
             User.build(DeleteTransaction)
               .key({ companyId, userId })
-              .options({ condition: { attr: 'userId', exists: true } }),
+              .options({ condition: { attr: 'removedBy', eq: removedBy } }),
             Email.build(DeleteTransaction)
               .key({ email: Item.email })
               .options({ condition: { attr: 'userId', eq: userId } }),
@@ -424,7 +471,10 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
       const record: KeyRecord = { ...key, keyId: `k_${ulid()}` };
       await retryOnConflict(() =>
         execute(
-          Key.build(PutTransaction).item({ ...record, createdBy: record.createdBy ?? undefined }),
+          Key.build(PutTransaction).item({
+            ...record,
+            createdBy: record.createdBy ?? undefined,
+          }),
           KeyHash.build(PutTransaction)
             .item({ hash: key.hash, companyId: key.companyId, keyId: record.keyId })
             .options({ condition: { attr: 'hash', exists: false } }),
@@ -434,15 +484,24 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
     },
 
     /** Borra KEY# y KEYHASH# en una transacción. false si la llave no es de esa empresa. */
-    async deleteKey(companyId: string, keyId: string): Promise<boolean> {
+    async deleteKey(companyId: string, keyId: string, deletedBy: string): Promise<boolean> {
       return retryOnConflict(async () => {
         const { Item } = await Key.build(GetItemCommand).key({ companyId, keyId }).send();
         if (!Item) return false;
+        // Quién la borra, en la ficha antes de borrarla: el relay lo lee de la imagen vieja. Si
+        // otro la marca después, el borrado es el suyo.
+        const marked = await ifConditionHolds(
+          Key.build(UpdateItemCommand)
+            .item({ companyId, keyId, deletedBy })
+            .options({ condition: { attr: 'keyId', exists: true } })
+            .send(),
+        );
+        if (!marked) return false;
         try {
           await execute(
             Key.build(DeleteTransaction)
               .key({ companyId, keyId })
-              .options({ condition: { attr: 'keyId', exists: true } }),
+              .options({ condition: { attr: 'deletedBy', eq: deletedBy } }),
             KeyHash.build(DeleteTransaction).key({ hash: Item.hash }),
           );
           return true;

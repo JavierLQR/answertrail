@@ -10,6 +10,7 @@ const SECTIONS = [
   { href: '/settings/keys', label: 'Llaves de API' },
   { href: '/settings/webhook', label: 'Webhook' },
   { href: '/settings/plan', label: 'Plan' },
+  { href: '/settings/activity', label: 'Actividad' },
 ];
 
 /** Las secciones de "Ajustes" (solo admin). */

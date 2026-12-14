@@ -56,11 +56,14 @@ export function createSubscriptions(ssm: SSMClient, prefix: string) {
       );
     },
 
-    async deleteSubscription(companyId: string): Promise<void> {
+    /** false si no había ninguna que borrar (otra petición la borró antes). */
+    async deleteSubscription(companyId: string): Promise<boolean> {
       try {
         await ssm.send(new DeleteParameterCommand({ Name: name(companyId) }));
+        return true;
       } catch (error) {
-        if (!(error instanceof ParameterNotFound)) throw error;
+        if (error instanceof ParameterNotFound) return false;
+        throw error;
       }
     },
   };

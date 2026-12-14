@@ -471,4 +471,22 @@ describe('el almacén de questionnaires', () => {
     expect((await fetch(upload.url, { method: 'POST', body: form })).status).toBe(204);
     await expect(files.readFile(key)).resolves.toEqual(new TextEncoder().encode('abc'));
   });
+
+  it('fase 4: las preguntas guardan el nombre del archivo, y la descarga se apunta (quién y cuándo)', async () => {
+    const questionnaire = aQuestionnaire({ status: 'PARSING' });
+    await store.createQuestionnaire(questionnaire);
+    await store.saveQuestions(questionnaire, [{ row: 2, text: '¿MFA?' }]);
+    const [question] = await store.getQuestions(questionnaire.questionnaireId);
+    expect(question).toMatchObject({ fileName: questionnaire.fileName });
+
+    await store.markExported(ref(questionnaire), 'key:k_1', '2026-12-13T15:00:00.000Z');
+    await expect(store.getQuestionnaire(ref(questionnaire))).resolves.toMatchObject({
+      lastExportedAt: '2026-12-13T15:00:00.000Z',
+      lastExportedBy: 'key:k_1',
+    });
+    // De uno que no existe, nada (ni lo crea).
+    const ghost = { companyId: 'acme', questionnaireId: 'q_01KCB8Z7V3M4N5P6Q7R8S9T0ZZ' };
+    await store.markExported(ghost, 'u_ana', '2026-12-13T15:00:00.000Z');
+    await expect(store.getQuestionnaire(ghost)).resolves.toBeUndefined();
+  });
 });

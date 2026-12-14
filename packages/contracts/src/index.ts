@@ -1,4 +1,5 @@
 export * from './events';
+export * from './http/audit';
 export * from './http/auth';
 export * from './http/documents';
 export * from './http/keys';

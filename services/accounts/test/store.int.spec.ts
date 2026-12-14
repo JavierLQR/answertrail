@@ -8,7 +8,7 @@ import {
   TransactionCanceledException,
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createAccountsStore } from '../src/store/accounts-store';
@@ -51,6 +51,38 @@ function conflictOnce(): DynamoDBDocumentClient {
           });
         }
         return target.send(command as never);
+      };
+    },
+  });
+}
+
+/** Apunta `field = by` en un ítem, como la marca de quien borra (fase 4), sin borrar aún. */
+const mark = (Key: Record<string, unknown>, field: string, by: string) =>
+  doc.send(
+    new UpdateCommand({
+      TableName: tableName,
+      Key,
+      UpdateExpression: 'SET #field = :by',
+      ExpressionAttributeNames: { '#field': field },
+      ExpressionAttributeValues: { ':by': by },
+    }),
+  );
+
+/**
+ * Un cliente con otro admin que marca justo después que nosotros (fase 4): su marca pisa la nuestra
+ * antes de que borremos, así que el borrado tiene que ser el suyo, no el nuestro.
+ */
+function markedAgainBy(field: string, other: string): DynamoDBDocumentClient {
+  return new Proxy(doc, {
+    get(target, property, receiver) {
+      if (property !== 'send') return Reflect.get(target, property, receiver);
+      return async (command: { constructor: { name: string }; input: { Key?: object } }) => {
+        const result = await target.send(command as never);
+        const isMark =
+          command.constructor.name === 'UpdateCommand' &&
+          JSON.stringify(command.input).includes(field);
+        if (isMark) await mark(command.input.Key as Record<string, unknown>, field, other);
+        return result;
       };
     },
   });
@@ -239,13 +271,13 @@ describe('el almacén de accounts', () => {
 
   it('cancelar: borra INVITE# y su ficha; si el email ya es de otra empresa, solo el INVITE#', async () => {
     await store.createInvite(invitation('acme', 'leo@acme.com'), 0);
-    await expect(store.deleteInvite('acme', 'leo@acme.com')).resolves.toBe(true);
+    await expect(store.deleteInvite('acme', 'leo@acme.com', 'u_1')).resolves.toBe(true);
     expect(await raw('COMPANY#acme', 'INVITE#leo@acme.com')).toBeUndefined();
     expect(await raw('EMAIL#leo@acme.com', 'EMAIL')).toBeUndefined();
-    await expect(store.deleteInvite('acme', 'leo@acme.com')).resolves.toBe(false);
+    await expect(store.deleteInvite('acme', 'leo@acme.com', 'u_1')).resolves.toBe(false);
 
     // old@acme.com: Acme la invitó, caducó, y ahora es una invitación de Gamma.
-    await expect(store.deleteInvite('acme', 'old@acme.com')).resolves.toBe(true);
+    await expect(store.deleteInvite('acme', 'old@acme.com', 'u_1')).resolves.toBe(true);
     expect(await raw('COMPANY#acme', 'INVITE#old@acme.com')).toBeUndefined();
     await expect(store.getEmail('old@acme.com')).resolves.toMatchObject({ companyId: 'gamma' });
   });
@@ -316,12 +348,12 @@ describe('el almacén de accounts', () => {
       createdAt: '2026-12-13T10:00:00.000Z',
       createdBy: null,
     });
-    await expect(store.deleteKey('gamma', key.keyId)).resolves.toBe(false);
+    await expect(store.deleteKey('gamma', key.keyId, 'u_1')).resolves.toBe(false);
     await expect(store.findKey('hash-compras')).resolves.toBeDefined();
-    await expect(store.deleteKey('acme', key.keyId)).resolves.toBe(true);
+    await expect(store.deleteKey('acme', key.keyId, 'u_1')).resolves.toBe(true);
     expect(await raw('COMPANY#acme', `KEY#${key.keyId}`)).toBeUndefined();
     await expect(store.findKey('hash-compras')).resolves.toBeUndefined();
-    await expect(store.deleteKey('acme', key.keyId)).resolves.toBe(false);
+    await expect(store.deleteKey('acme', key.keyId, 'u_1')).resolves.toBe(false);
   });
 
   it('aceptar: si la invitación cambió entre leerla y aceptarla (rol o fecha), no se acepta', async () => {
@@ -381,7 +413,7 @@ describe('el almacén de accounts', () => {
       createdAt: '2026-12-13T10:00:00.000Z',
       createdBy: 'Max',
     });
-    await expect(flaky().deleteKey('mu', key.keyId)).resolves.toBe(true);
+    await expect(flaky().deleteKey('mu', key.keyId, 'u_1')).resolves.toBe(true);
   });
 
   it('allUsers: todas las personas de todas las empresas (para publicar las de antes del relay)', async () => {
@@ -410,6 +442,113 @@ describe('el almacén de accounts', () => {
     await store.saveSeatLimit('acme', 5, '2026-12-13T10:00:00.000Z');
     await expect(store.listTeam('acme')).resolves.toEqual(before);
     expect((await store.allUsers()).every((user) => user.userId.startsWith('u_'))).toBe(true);
+  });
+
+  it('fase 4: quitar, cancelar y borrar una llave apuntan quién justo antes de borrar', async () => {
+    // Un cliente que apunta cada escritura: el actor tiene que llegar a la ficha antes del borrado
+    // (el relay lo lee de la imagen vieja del stream).
+    const writes: string[] = [];
+    const recording = new Proxy(doc, {
+      get(target, property, receiver) {
+        if (property !== 'send') return Reflect.get(target, property, receiver);
+        return (command: { constructor: { name: string }; input: unknown }) => {
+          const name = command.constructor.name;
+          if (name !== 'GetCommand') writes.push(`${name} ${JSON.stringify(command.input)}`);
+          return target.send(command as never);
+        };
+      },
+    });
+    const watched = createAccountsStore(recording, tableName);
+    const { userId: admin } = await store.createCompany({
+      companyId: 'quien',
+      companyName: 'Quién',
+      adminEmail: 'ana@quien.com',
+      adminName: 'Ana',
+    });
+    // Una persona más, una invitación y una llave.
+    await store.createInvite(invitation('quien', 'leo@quien.com'), 1_000_000);
+    const leo = await store.acceptInvite(invitation('quien', 'leo@quien.com'), 'Leo');
+    await store.createInvite(invitation('quien', 'mia@quien.com'), 1_000_000);
+    const key = await store.createKey({
+      companyId: 'quien',
+      name: 'ERP',
+      prefix: 'at_x…',
+      hash: 'hash-quien',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: 'Ana',
+      createdById: admin,
+    });
+
+    await expect(watched.removeUser('quien', leo!.userId, admin)).resolves.toBe('removed');
+    await expect(watched.deleteInvite('quien', 'mia@quien.com', admin)).resolves.toBe(true);
+    await expect(watched.deleteKey('quien', key.keyId, admin)).resolves.toBe(true);
+
+    const marked = (field: string) =>
+      writes.findIndex((write) => write.startsWith('UpdateCommand') && write.includes(field));
+    const deleted = (sk: string) =>
+      writes.findIndex((write) => !write.startsWith('UpdateCommand') && write.includes(sk));
+    for (const [field, sk] of [
+      ['removedBy', `USER#${leo!.userId}`],
+      ['cancelledBy', 'INVITE#mia@quien.com'],
+      ['deletedBy', `KEY#${key.keyId}`],
+    ] as const) {
+      expect(marked(field)).toBeGreaterThanOrEqual(0);
+      expect(marked(field)).toBeLessThan(deleted(sk));
+      expect(writes[marked(field)]).toContain(admin);
+    }
+  });
+
+  it('fase 4: una invitación que alguien está cancelando ya no se acepta', async () => {
+    await store.createCompany({
+      companyId: 'cancela',
+      companyName: 'Cancela',
+      adminEmail: 'ana@cancela.com',
+      adminName: 'Ana',
+    });
+    await store.createInvite(invitation('cancela', 'leo@cancela.com'), 1_000_000);
+    // La marca de quien cancela ya está; su borrado, todavía no.
+    await mark({ PK: 'COMPANY#cancela', SK: 'INVITE#leo@cancela.com' }, 'cancelledBy', 'u_ana');
+
+    await expect(
+      store.acceptInvite(invitation('cancela', 'leo@cancela.com'), 'Leo'),
+    ).resolves.toBeUndefined();
+    expect(await raw('COMPANY#cancela', 'INVITE#leo@cancela.com')).toBeDefined();
+    expect(await raw('EMAIL#leo@cancela.com', 'EMAIL')).not.toHaveProperty('userId');
+  });
+
+  it('fase 4: si otro admin marca después, el borrado es suyo (quitar, cancelar, borrar una llave)', async () => {
+    const { userId: admin } = await store.createCompany({
+      companyId: 'dos',
+      companyName: 'Dos',
+      adminEmail: 'ana@dos.com',
+      adminName: 'Ana',
+    });
+    await store.createInvite(invitation('dos', 'leo@dos.com'), 1_000_000);
+    const leo = await store.acceptInvite(invitation('dos', 'leo@dos.com'), 'Leo');
+    await store.createInvite(invitation('dos', 'mia@dos.com'), 1_000_000);
+    const key = await store.createKey({
+      companyId: 'dos',
+      name: 'ERP',
+      prefix: 'at_d…',
+      hash: 'hash-dos',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: 'Ana',
+      createdById: admin,
+    });
+    const racing = (field: string) =>
+      createAccountsStore(markedAgainBy(field, 'u_beto'), tableName);
+
+    await expect(racing('removedBy').removeUser('dos', leo!.userId, admin)).resolves.toBe(
+      'not-found',
+    );
+    await expect(racing('cancelledBy').deleteInvite('dos', 'mia@dos.com', admin)).resolves.toBe(
+      false,
+    );
+    await expect(racing('deletedBy').deleteKey('dos', key.keyId, admin)).resolves.toBe(false);
+    // Siguen ahí con la marca de Beto: el borrado que vale es el suyo.
+    expect(await raw('COMPANY#dos', `USER#${leo!.userId}`)).toMatchObject({ removedBy: 'u_beto' });
+    expect(await raw('COMPANY#dos', 'INVITE#mia@dos.com')).toMatchObject({ cancelledBy: 'u_beto' });
+    expect(await raw('COMPANY#dos', `KEY#${key.keyId}`)).toMatchObject({ deletedBy: 'u_beto' });
   });
 
   it('deleteRefresh se puede repetir', async () => {

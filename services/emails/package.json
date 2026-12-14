@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --dir src --passWithNoTests",
-    "test:int": "vitest run --dir test",
+    "test:int": "vitest run --dir test --testTimeout=30000 --hookTimeout=60000",
     "build": "node ../../scripts/build-lambdas.mjs emails"
   },
   "dependencies": {

@@ -91,7 +91,67 @@ describe('questionnaireEvents', () => {
         old: header({ status: 'SUBMITTED', total: 12 }),
         new: header({ status: 'NO_QUOTA', total: 12 }),
       }),
-    ).toEqual([{ ...envelope, type: 'QuestionnaireOutOfQuota', data: { questionnaireId: id } }]);
+    ).toEqual([
+      {
+        ...envelope,
+        type: 'QuestionnaireOutOfQuota',
+        data: { questionnaireId: id, fileName: 'seguridad.xlsx' },
+      },
+    ]);
+  });
+
+  it('fase 4: una pregunta revisada (un reviewedAt nuevo) → QuestionReviewed, con quien la revisó', () => {
+    const answered = question({ status: 'TO_REVIEW', fileName: 'seguridad.xlsx' });
+    const reviewed = {
+      ...answered,
+      status: 'REVIEWED' as const,
+      answer: 'Sí',
+      reviewedBy: 'u_beto',
+      reviewedAt: '2026-12-13T13:00:00.000Z',
+    };
+    const expected = [
+      {
+        ...envelope,
+        actorId: 'u_beto',
+        type: 'QuestionReviewed',
+        data: { questionnaireId: id, questionId: '0007', row: 8, fileName: 'seguridad.xlsx' },
+      },
+    ];
+    expect(
+      questionnaireEvents({ kind: 'question', eventName: 'MODIFY', old: answered, new: reviewed }),
+    ).toEqual(expected);
+    // Corregirla otra vez es otra revisión; la misma escritura repetida, no.
+    const again = { ...reviewed, reviewedAt: '2026-12-13T14:00:00.000Z' };
+    expect(
+      questionnaireEvents({ kind: 'question', eventName: 'MODIFY', old: reviewed, new: again }),
+    ).toHaveLength(1);
+    expect(
+      questionnaireEvents({ kind: 'question', eventName: 'MODIFY', old: reviewed, new: reviewed }),
+    ).toEqual([]);
+  });
+
+  it('fase 4: descargar el Excel (un lastExportedAt nuevo) → QuestionnaireExported, sin cambiar de estado', () => {
+    const ready = header({ status: 'READY', total: 2, done: 2 });
+    const exported = {
+      ...ready,
+      lastExportedAt: '2026-12-13T15:00:00.000Z',
+      lastExportedBy: 'key:k_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
+    };
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: ready,
+        new: exported,
+      }),
+    ).toEqual([
+      {
+        ...envelope,
+        actorId: 'key:k_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
+        type: 'QuestionnaireExported',
+        data: { questionnaireId: id, fileName: 'seguridad.xlsx' },
+      },
+    ]);
   });
 
   it('una pregunta que cambia (su respuesta): nada', () => {
@@ -113,7 +173,13 @@ describe('questionnaireEvents', () => {
         old: header({ status: 'PENDING' }),
         new: header(),
       }),
-    ).toEqual([{ ...envelope, type: 'QuestionnaireReceived', data: { questionnaireId: id } }]);
+    ).toEqual([
+      {
+        ...envelope,
+        type: 'QuestionnaireReceived',
+        data: { questionnaireId: id, fileName: 'seguridad.xlsx' },
+      },
+    ]);
   });
 
   it('de PARSING a ANSWERING: QuestionnaireParsed con el total', () => {
@@ -141,7 +207,7 @@ describe('questionnaireEvents', () => {
       {
         ...envelope,
         type: 'QuestionnaireReady',
-        data: { questionnaireId: id, answered: 9, toReview: 3 },
+        data: { questionnaireId: id, answered: 9, toReview: 3, fileName: 'seguridad.xlsx' },
       },
     ]);
   });
@@ -159,7 +225,7 @@ describe('questionnaireEvents', () => {
         ...envelope,
         actorId: 'u_beto',
         type: 'QuestionnaireApproved',
-        data: { questionnaireId: id },
+        data: { questionnaireId: id, fileName: 'seguridad.xlsx' },
       },
     ]);
   });
@@ -176,7 +242,7 @@ describe('questionnaireEvents', () => {
       {
         ...envelope,
         type: 'QuestionnaireFailed',
-        data: { questionnaireId: id, reason: 'no tiene preguntas' },
+        data: { questionnaireId: id, reason: 'no tiene preguntas', fileName: 'seguridad.xlsx' },
       },
     ]);
   });

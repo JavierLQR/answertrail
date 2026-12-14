@@ -49,6 +49,20 @@ describe('exportQuestionnaire', () => {
     });
   });
 
+  it('fase 4: descargar apunta quién y cuándo (una persona o una llave), para el historial', async () => {
+    const fake = await withQuestionnaire('APPROVED');
+    await exportQuestionnaire(ana, QNR, fake.deps);
+    await expect(fake.deps.getQuestionnaire(ref)).resolves.toMatchObject({
+      lastExportedBy: 'u_ana',
+      lastExportedAt: '2026-12-13T12:00:00.000Z',
+    });
+    const erp: Principal = { userId: 'key:k_1', companyId: 'acme', role: 'system' };
+    await exportQuestionnaire(erp, QNR, fake.deps);
+    await expect(fake.deps.getQuestionnaire(ref)).resolves.toMatchObject({
+      lastExportedBy: 'key:k_1',
+    });
+  });
+
   it('una llave (system) solo exporta los aprobados: uno listo sin aprobar, 403', async () => {
     const erp: Principal = { userId: 'key:k_1', companyId: 'acme', role: 'system' };
     const ready = await withQuestionnaire('READY');

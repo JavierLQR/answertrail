@@ -1,6 +1,7 @@
-// Publica un UserJoined por cada persona que ya existía antes del relay de accounts (fase 2): así
-// emails también las conoce. Se usa a través de scripts/publish-users.sh, que pone la tabla, el bus
-// y a qué LocalStack hablar. Repetirlo no hace daño: emails guarda cada contacto por su userId.
+// Publica un UserJoined sin autor por cada persona que ya existía antes del relay de accounts
+// (fase 2) o de audit (fase 4): así emails guarda su contacto y audit aprende su nombre, sin anotar
+// que entró. Se usa a través de scripts/publish-users.sh, que pone la tabla, el bus y a qué
+// LocalStack hablar. Repetirlo no hace daño: los dos guardan cada persona por su userId.
 import { publish } from '@answertrail/contracts/bus';
 import { awsClientConfig, loadConfig } from '@answertrail/lambda';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
@@ -8,7 +9,7 @@ import { EventBridgeClient } from '@aws-sdk/client-eventbridge';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { z } from 'zod';
 
-import { accountsEvents } from '../src/domain/events';
+import { knownUserEvents } from '../src/domain/events';
 import { createAccountsStore } from '../src/store/accounts-store';
 
 const { TABLE_NAME, EVENT_BUS_NAME } = loadConfig(
@@ -23,8 +24,7 @@ const bus = {
 
 let published = 0;
 for (const user of await createAccountsStore(doc, TABLE_NAME).allUsers()) {
-  // Las mismas reglas que el relay: una persona que "llega" es un UserJoined.
-  for (const event of accountsEvents({ kind: 'user', eventName: 'INSERT', new: user })) {
+  for (const event of knownUserEvents(user)) {
     await publish(bus, event);
     published += 1;
   }

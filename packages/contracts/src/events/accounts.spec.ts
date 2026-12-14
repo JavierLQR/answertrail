@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { UserInvited, UserJoined, UserRemoved } from './accounts';
+import {
+  ApiKeyCreated,
+  ApiKeyDeleted,
+  InviteCancelled,
+  UserInvited,
+  UserJoined,
+  UserRemoved,
+} from './accounts';
 import { Events } from './index';
 
 const invited = {
@@ -33,5 +40,16 @@ describe('los eventos de accounts', () => {
       userId: 'u_1',
       email: 'eva@acme.com',
     });
+  });
+
+  it('fase 4: cancelar una invitación y crear o borrar una llave (con su nombre)', () => {
+    expect(Events.InviteCancelled).toBe(InviteCancelled);
+    expect(Events.ApiKeyCreated).toBe(ApiKeyCreated);
+    expect(Events.ApiKeyDeleted).toBe(ApiKeyDeleted);
+    expect(InviteCancelled.parse({ email: 'eva@acme.com' })).toEqual({ email: 'eva@acme.com' });
+    const key = { keyId: 'k_01KCB8Z7V3M4N5P6Q7R8S9T0VW', name: 'ERP' };
+    expect(ApiKeyCreated.parse(key)).toEqual(key);
+    expect(ApiKeyDeleted.parse(key)).toEqual(key);
+    expect(ApiKeyCreated.safeParse({ ...key, keyId: 'x' }).success).toBe(false);
   });
 });

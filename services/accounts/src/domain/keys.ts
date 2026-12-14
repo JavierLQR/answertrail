@@ -46,6 +46,7 @@ export async function createKey(
     hash: hashToken(secret),
     createdAt: new Date(deps.nowSeconds() * 1000).toISOString(),
     createdBy: admin.name,
+    createdById: principal.userId,
   });
   return { ...toView(key), secret };
 }
@@ -53,7 +54,7 @@ export async function createKey(
 /** DELETE /keys/{keyId}: deja de canjearse al momento; un JWT ya emitido vive sus 15 minutos. */
 export async function deleteKey(principal: Principal, keyId: string, deps: Deps): Promise<void> {
   await currentAdmin(principal, deps);
-  if (!(await deps.deleteKey(principal.companyId, keyId))) {
+  if (!(await deps.deleteKey(principal.companyId, keyId, principal.userId))) {
     throw new HttpError(404, 'key-not-found', 'No hay una llave con ese id en tu empresa');
   }
 }

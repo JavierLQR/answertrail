@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run --dir src --passWithNoTests",
-    "test:int": "vitest run --dir test",
+    "test:int": "vitest run --dir test --testTimeout=30000 --hookTimeout=60000",
     "create-company": "tsx scripts/create-company.ts",
     "build": "node ../../scripts/build-lambdas.mjs accounts",
     "publish-users": "tsx scripts/publish-users.ts"

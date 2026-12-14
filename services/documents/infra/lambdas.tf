@@ -45,6 +45,7 @@ module "api" {
         "dynamodb:PutItem",
         "dynamodb:Query",
         "dynamodb:DeleteItem",
+        "dynamodb:UpdateItem", # quién lo borra, justo antes (fase 4)
       ]
       resources = [aws_dynamodb_table.documents.arn]
     },

@@ -59,6 +59,7 @@ module "api" {
     PUSHER_PARAM            = local.pusher_param
     WEBHOOKS_PARAM_PREFIX   = local.webhooks_prefix
     ALLOW_LOCAL_WEBHOOKS    = local.allow_local_webhooks
+    EVENT_BUS_NAME          = data.aws_cloudwatch_event_bus.main.name
     POWERTOOLS_SERVICE_NAME = "notifications"
   }
 
@@ -81,6 +82,16 @@ module "api" {
       # GET /webhook/deliveries (N2).
       actions   = ["dynamodb:Query"]
       resources = [aws_dynamodb_table.notifications.arn]
+    },
+    {
+      # WebhookChanged, para el historial (fase 4): solo puede publicar como notifications.
+      actions   = ["events:PutEvents"]
+      resources = [data.aws_cloudwatch_event_bus.main.arn]
+      conditions = [{
+        test     = "StringEquals"
+        variable = "events:source"
+        values   = ["answertrail.notifications"]
+      }]
     },
   ])
 }

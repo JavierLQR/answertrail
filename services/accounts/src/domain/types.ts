@@ -18,6 +18,8 @@ export type UserRecord = {
   email: string;
   name: string;
   role: MemberRole;
+  /** Quién la quita: se apunta justo antes de borrarla, y el relay lo lee (fase 4). */
+  removedBy?: string;
 };
 
 /** Una invitación sin aceptar. `expiresAt` en segundos epoch: el TTL la borra al caducar. */
@@ -30,6 +32,8 @@ export type InviteRecord = {
   /** Para el correo de la invitación (las de antes de la fase 2 no los tienen). */
   invitedByName?: string;
   companyName?: string;
+  /** Quién la cancela: se apunta justo antes de borrarla (aceptarla o caducar no lo llevan). */
+  cancelledBy?: string;
 };
 
 /** Un cambio del stream ya leído con el esquema de la tabla: la ficha de antes y la de después. */
@@ -39,7 +43,8 @@ type Change<K extends string, R> = {
   old?: R;
   new?: R;
 };
-export type AccountsChange = Change<'user', UserRecord> | Change<'invite', InviteRecord>;
+export type AccountsChange =
+  Change<'user', UserRecord> | Change<'invite', InviteRecord> | Change<'key', KeyRecord>;
 
 /** Una llave de API, sin su secreto: solo su huella (sha256) y su principio para reconocerla. */
 export type KeyRecord = {
@@ -51,6 +56,9 @@ export type KeyRecord = {
   createdAt: string;
   /** El nombre de quien la creó, para reconocerla (null en las de antes de guardarlo). */
   createdBy: string | null;
+  /** Quién la creó y quién la borra (su userId), para el historial (fase 4). */
+  createdById?: string;
+  deletedBy?: string;
 };
 
 /** Un refresh token vivo. `expiresAt` va en segundos epoch, que es lo que entiende el TTL. */
@@ -88,8 +96,8 @@ export interface Deps {
     invite: { companyId: string; email: string; role: MemberRole; expiresAt: number },
     name: string,
   ): Promise<UserRecord | undefined>;
-  /** Cancela una invitación de la empresa. false si no estaba. */
-  deleteInvite(companyId: string, email: string): Promise<boolean>;
+  /** Cancela una invitación de la empresa, apuntando quién. false si no estaba. */
+  deleteInvite(companyId: string, email: string, cancelledBy: string): Promise<boolean>;
   /**
    * Quita a una persona de la empresa (su USER# y su ficha de email), solo si quien quita sigue
    * siendo admin en ese momento: así dos admins que se quitan a la vez no dejan la empresa sin
@@ -104,8 +112,11 @@ export interface Deps {
   listKeys(companyId: string): Promise<KeyRecord[]>;
   /** Guarda KEY# y KEYHASH# a la vez, con un keyId nuevo. */
   createKey(key: Omit<KeyRecord, 'keyId'>): Promise<KeyRecord>;
-  /** Borra KEY# y KEYHASH# a la vez. false si la llave no es de esa empresa (o no existe). */
-  deleteKey(companyId: string, keyId: string): Promise<boolean>;
+  /**
+   * Borra KEY# y KEYHASH# a la vez, apuntando antes quién. false si la llave no es de esa empresa
+   * (o no existe).
+   */
+  deleteKey(companyId: string, keyId: string, deletedBy: string): Promise<boolean>;
   /** A3: ¿de qué empresa y qué llave es esta huella? */
   findKey(hash: string): Promise<{ companyId: string; keyId: string } | undefined>;
   saveRefresh(hash: string, record: RefreshRecord): Promise<void>;

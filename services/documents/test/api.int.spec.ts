@@ -253,7 +253,11 @@ describe('documents desplegado, de punta a punta', () => {
     );
     expect(KeyCount).toBe(0);
     const event = await waitForEvent('DocumentDeleted', extracted.id);
-    expect(event.detail).toMatchObject({ actorId: null, data: { documentId: extracted.id } });
+    // Quién lo borró (fase 4: la API lo apunta antes de borrar) y su nombre.
+    expect(event.detail).toMatchObject({
+      actorId: ana.userId,
+      data: { documentId: extracted.id, fileName: expect.any(String) },
+    });
   }, 60_000);
 
   it('body no válido: 400 invalid-body (nombre .png, size 0, más de 20 MB)', async () => {

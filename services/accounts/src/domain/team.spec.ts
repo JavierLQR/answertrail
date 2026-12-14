@@ -121,6 +121,15 @@ describe('el equipo', () => {
     ).resolves.toMatchObject({ role: 'admin' });
   });
 
+  it('fase 4: cancelar una invitación o quitar a alguien apunta quién lo hizo', async () => {
+    const deps = acme();
+    await invite(admin, eva, deps);
+    await cancelInvite(admin, eva.email, deps);
+    expect(deps.state.deletedBy.get(`invite#${eva.email}`)).toBe('u_1');
+    await removeMember(admin, bob.userId, deps);
+    expect(deps.state.deletedBy.get(`user#${bob.userId}`)).toBe('u_1');
+  });
+
   it('cancelar una invitación: desaparece; una que no existe, 404 invite-not-found', async () => {
     const deps = acme();
     await invite(admin, { email: 'eva@acme.com', role: 'member' }, deps);

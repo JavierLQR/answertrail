@@ -104,7 +104,7 @@ describe('loginWithGoogle', () => {
       const record = await getEmail(email);
       reads += 1;
       if (reads === 2) {
-        await deps.deleteInvite('acme', 'eva@acme.com');
+        await deps.deleteInvite('acme', 'eva@acme.com', 'u_1');
         await deps.createInvite(
           {
             companyId: 'acme',

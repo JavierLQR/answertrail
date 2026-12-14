@@ -281,7 +281,12 @@ describe('questionnaires desplegado, de punta a punta', () => {
     const correlationIds = [parsed!, ...questions].map((event) => event.detail.correlationId);
     expect(new Set(correlationIds).size).toBe(1);
     const [done] = await eventsOf('QuestionnaireReady', id);
-    expect(done!.detail.data).toEqual({ questionnaireId: id, answered: 0, toReview: 3 });
+    expect(done!.detail.data).toEqual({
+      questionnaireId: id,
+      answered: 0,
+      toReview: 3,
+      fileName: 'seguridad.xlsx', // para el historial (fase 4)
+    });
   }, 60_000);
 
   it('corregir las tres por revisar: REVIEWED con la respuesta y quién, y toReview baja a 0', async () => {
@@ -456,6 +461,7 @@ describe('questionnaires desplegado, de punta a punta', () => {
     expect(event!.detail.data).toEqual({
       questionnaireId: questionnaire.id,
       reason: 'el archivo no se pudo leer',
+      fileName: 'roto.xlsx',
     });
   }, 150_000);
 

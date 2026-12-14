@@ -47,6 +47,7 @@ module "api" {
         "dynamodb:DeleteItem",
         "dynamodb:Query",              # el equipo (A2) y las llaves (A4)
         "dynamodb:ConditionCheckItem", # quitar a alguien: quien quita sigue siendo admin
+        "dynamodb:UpdateItem",         # quién quita, cancela o borra, justo antes (fase 4)
       ]
       resources = [aws_dynamodb_table.accounts.arn]
     },

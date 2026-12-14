@@ -1,13 +1,6 @@
 // Las llamadas de "Ajustes → Plan" a la API (usage y billing), validando con los contratos, y cómo
 // se enseñan el plan y su estado.
-import {
-  BillingView,
-  CheckoutBody,
-  type Interval,
-  type Plan,
-  StripeRedirect,
-  UsageView,
-} from '@answertrail/contracts';
+import { BillingView, CheckoutBody, StripeRedirect, UsageView } from '@answertrail/contracts';
 
 import { api } from '@/lib/api';
 import { errorText } from '@/lib/error-text';
@@ -29,15 +22,6 @@ export const buyPack = (): Promise<StripeRedirect> =>
 
 export const openPortal = (): Promise<StripeRedirect> =>
   api('/billing/portal', { method: 'POST', schema: StripeRedirect });
-
-export const PLAN_LABELS: Record<Plan, string> = {
-  free: 'Free',
-  pro: 'Pro',
-  business: 'Business',
-  enterprise: 'Enterprise',
-};
-
-export const INTERVAL_LABELS: Record<Interval, string> = { month: 'mensual', year: 'anual' };
 
 /** Lo usado del mes, en %: la barra no pasa de 100 aunque los créditos permitan más. */
 export const usagePercent = (used: number, limit: number) =>

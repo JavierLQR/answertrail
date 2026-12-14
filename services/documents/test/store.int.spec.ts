@@ -14,7 +14,7 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -224,7 +224,7 @@ describe('el almacén de documents', () => {
   it('un markIndexed o failIndexing tardío sobre un documento borrado no lo resucita', async () => {
     const document = aDocument({ status: 'INDEXING', pages: 3 });
     await store.createDocument(document);
-    await store.removeDocument(ref(document));
+    await store.removeDocument(ref(document), 'u_ana');
 
     await expect(store.markIndexed(ref(document), 42)).resolves.toBe(false);
     await expect(store.failIndexing(ref(document), 'tarde')).resolves.toBe(false);
@@ -258,12 +258,63 @@ describe('el almacén de documents', () => {
     await expect(store.getDocumentLimit('limites')).resolves.toBe(50);
   });
 
+  it('fase 4: removeDocument apunta quién lo borra justo antes de borrarlo', async () => {
+    const writes: string[] = [];
+    const recording = new Proxy(doc, {
+      get(target, property, receiver) {
+        if (property !== 'send') return Reflect.get(target, property, receiver);
+        return (command: { constructor: { name: string }; input: unknown }) => {
+          writes.push(`${command.constructor.name} ${JSON.stringify(command.input)}`);
+          return target.send(command as never);
+        };
+      },
+    });
+    const document = aDocument({ status: 'READY' });
+    await store.createDocument(document);
+    await expect(
+      createDocumentsStore(recording, name).removeDocument(ref(document), 'u_beto'),
+    ).resolves.toBe(true);
+    expect(writes.map((write) => write.split(' ')[0])).toEqual(['UpdateCommand', 'DeleteCommand']);
+    expect(writes[0]).toContain('u_beto');
+    await expect(store.getDocument(ref(document))).resolves.toBeUndefined();
+  });
+
+  it('fase 4: si otro marca el documento justo después, el borrado es el suyo', async () => {
+    // Beto marca entre nuestra marca y nuestro borrado: su marca pisa la nuestra.
+    const racing = new Proxy(doc, {
+      get(target, property, receiver) {
+        if (property !== 'send') return Reflect.get(target, property, receiver);
+        return async (command: { constructor: { name: string }; input: { Key?: object } }) => {
+          const result = await target.send(command as never);
+          if (command.constructor.name === 'UpdateCommand') {
+            await target.send(
+              new UpdateCommand({
+                TableName: name,
+                Key: command.input.Key as Record<string, unknown>,
+                UpdateExpression: 'SET deletedBy = :beto',
+                ExpressionAttributeValues: { ':beto': 'u_beto' },
+              }),
+            );
+          }
+          return result;
+        };
+      },
+    });
+    const document = aDocument({ status: 'READY' });
+    await store.createDocument(document);
+
+    await expect(
+      createDocumentsStore(racing, name).removeDocument(ref(document), 'u_ana'),
+    ).resolves.toBe(false);
+    await expect(store.getDocument(ref(document))).resolves.toMatchObject({ deletedBy: 'u_beto' });
+  });
+
   it('removeDocument: true la primera vez, false la segunda', async () => {
     const document = aDocument();
     await store.createDocument(document);
 
-    await expect(store.removeDocument(ref(document))).resolves.toBe(true);
-    await expect(store.removeDocument(ref(document))).resolves.toBe(false);
+    await expect(store.removeDocument(ref(document), 'u_ana')).resolves.toBe(true);
+    await expect(store.removeDocument(ref(document), 'u_ana')).resolves.toBe(false);
     await expect(store.getDocument(ref(document))).resolves.toBeUndefined();
   });
 

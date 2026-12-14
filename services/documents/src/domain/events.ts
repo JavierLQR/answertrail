@@ -7,16 +7,16 @@ import type { DocumentChange } from './types';
 
 export function documentEvents({ eventName, old, new: current }: DocumentChange): OutgoingEvent[] {
   if (eventName === 'REMOVE') {
-    // Un PENDING borrado es una subida abandonada (el TTL): nadie más sabe de ese documento.
-    // ponytail: actorId null hasta la fase 4 (audit), que guardará quién borró.
+    // Un PENDING borrado es una subida abandonada (el TTL): nadie más sabe de ese documento. Quién
+    // lo borró lo apunta la API justo antes (fase 4); los de antes no lo dicen.
     if (!old || old.status === 'PENDING') return [];
     return [
       {
         type: 'DocumentDeleted',
         companyId: old.companyId,
-        actorId: null,
+        actorId: old.deletedBy ?? null,
         correlationId: old.correlationId,
-        data: { documentId: old.documentId },
+        data: { documentId: old.documentId, fileName: old.fileName },
       },
     ];
   }
@@ -28,7 +28,8 @@ export function documentEvents({ eventName, old, new: current }: DocumentChange)
     correlationId: current.correlationId,
   };
   if (old.status === 'PENDING' && current.status === 'EXTRACTING') {
-    return [{ ...envelope, type: 'DocumentReceived', data: { documentId: current.documentId } }];
+    const data = { documentId: current.documentId, fileName: current.fileName };
+    return [{ ...envelope, type: 'DocumentReceived', data }];
   }
   if (old.status === 'EXTRACTING' && current.status === 'INDEXING') {
     return [
@@ -53,6 +54,7 @@ export function documentEvents({ eventName, old, new: current }: DocumentChange)
           documentId: current.documentId,
           stage: old.status === 'INDEXING' ? 'indexing' : 'extraction',
           reason: current.failureReason ?? '',
+          fileName: current.fileName,
         },
       },
     ];

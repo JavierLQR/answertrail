@@ -1,4 +1,5 @@
 import type { Principal } from '@answertrail/auth';
+import type { OutgoingEvent } from '@answertrail/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -18,9 +19,13 @@ const URL_A = 'https://erp.acme.com/hooks/answertrail';
 
 function fakeWebhookDeps(options: { allowLocal?: boolean } = {}) {
   const saved = new Map<string, Subscription>();
+  const published: OutgoingEvent[] = [];
   let secrets = 0;
   let now = NOW;
   const deps: WebhookDeps = {
+    publish: async (event) => {
+      published.push(event);
+    },
     getSubscription: async (companyId) => saved.get(companyId),
     createSubscription: async (companyId, subscription) => {
       if (saved.has(companyId)) return false;
@@ -30,15 +35,53 @@ function fakeWebhookDeps(options: { allowLocal?: boolean } = {}) {
     saveSubscription: async (companyId, subscription) => {
       saved.set(companyId, subscription);
     },
-    deleteSubscription: async (companyId) => {
-      saved.delete(companyId);
-    },
+    deleteSubscription: async (companyId) => saved.delete(companyId),
     newSecret: () => `whsec_secreto${++secrets}AAAAAAAAAAAAAAAAAAAAAAAAAA`,
     now: () => now,
     allowLocal: options.allowLocal ?? false,
   };
-  return { deps, saved, setNow: (date: Date) => (now = date) };
+  return { deps, saved, published, setNow: (date: Date) => (now = date) };
 }
+
+describe('el historial del webhook (fase 4): WebhookChanged, nunca con el secreto', () => {
+  const changed = (action: string, url: string | null) => ({
+    type: 'WebhookChanged',
+    companyId: 'acme',
+    actorId: 'u_1',
+    correlationId: 'webhook:acme',
+    data: { action, url },
+  });
+
+  it('guardar, rotar y quitar avisan con quién; quitar uno que no hay, o una URL que no vale, no', async () => {
+    const fake = fakeWebhookDeps();
+    await saveWebhook(admin, { url: URL_A }, fake.deps);
+    await saveWebhook(admin, { url: `${URL_A}/v2` }, fake.deps);
+    await rotateSecret(admin, fake.deps);
+    await deleteWebhook(admin, fake.deps);
+    await deleteWebhook(admin, fake.deps);
+    await expect(
+      saveWebhook(admin, { url: 'https://127.0.0.1/hook' }, fake.deps),
+    ).rejects.toMatchObject({ status: 422 });
+    expect(fake.published).toEqual([
+      changed('saved', URL_A),
+      changed('saved', `${URL_A}/v2`),
+      changed('secret-rotated', `${URL_A}/v2`),
+      changed('deleted', `${URL_A}/v2`), // la que quitó
+    ]);
+    expect(JSON.stringify(fake.published)).not.toContain('whsec_');
+  });
+
+  it('quitar funciona aunque no se pueda leer la suscripción (SSM o KMS fallan): avisa sin la URL', async () => {
+    const fake = fakeWebhookDeps();
+    await saveWebhook(admin, { url: URL_A }, fake.deps);
+    fake.deps.getSubscription = async () => {
+      throw new Error('KMS no contesta');
+    };
+    await expect(deleteWebhook(admin, fake.deps)).resolves.toBeUndefined();
+    expect(fake.saved.size).toBe(0);
+    expect(fake.published.at(-1)).toEqual(changed('deleted', null));
+  });
+});
 
 describe('el webhook de la empresa', () => {
   it('el primer PUT guarda la URL y crea el secreto, que devuelve esta única vez', async () => {

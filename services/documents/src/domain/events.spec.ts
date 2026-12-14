@@ -25,7 +25,7 @@ describe('documentEvents', () => {
         companyId: 'acme',
         actorId: 'u_ana',
         correlationId: 'c-1',
-        data: { documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW' },
+        data: { documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW', fileName: 'politica.pdf' },
       },
     ]);
   });
@@ -62,21 +62,37 @@ describe('documentEvents', () => {
           documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW',
           stage: 'extraction',
           reason: 'sin texto (¿escaneado?)',
+          fileName: 'politica.pdf',
         },
       }),
     ]);
   });
 
-  it('se borra uno que estaba en INDEXING: DocumentDeleted con actorId null', () => {
-    expect(documentEvents({ eventName: 'REMOVE', old: doc({ status: 'INDEXING' }) })).toEqual([
+  it('se borra uno que estaba en INDEXING: DocumentDeleted con quién lo borró (fase 4) y su nombre', () => {
+    const deleted = doc({ status: 'INDEXING', deletedBy: 'u_beto' });
+    expect(documentEvents({ eventName: 'REMOVE', old: deleted })).toEqual([
       {
         type: 'DocumentDeleted',
         companyId: 'acme',
-        actorId: null,
+        actorId: 'u_beto',
         correlationId: 'c-1',
-        data: { documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW' },
+        data: { documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW', fileName: 'politica.pdf' },
       },
     ]);
+    // Uno borrado antes de la fase 4 no dice quién.
+    expect(documentEvents({ eventName: 'REMOVE', old: doc({ status: 'READY' }) })).toMatchObject([
+      { actorId: null },
+    ]);
+  });
+
+  it('apuntar quién lo borra (justo antes de borrarlo) no es noticia', () => {
+    expect(
+      documentEvents({
+        eventName: 'MODIFY',
+        old: doc({ status: 'READY' }),
+        new: doc({ status: 'READY', deletedBy: 'u_beto' }),
+      }),
+    ).toEqual([]);
   });
 
   it('el TTL borra uno en PENDING: nada', () => {

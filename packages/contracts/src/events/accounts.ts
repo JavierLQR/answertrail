@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { MemberRole } from '../http/auth';
+import { ApiKeyId } from '../http/keys';
 
 /**
  * Una invitación nueva. Lleva el nombre de quien invita y el de la empresa para el correo ("Ana te
@@ -26,3 +27,14 @@ export const UserJoined = z.object({
 
 /** Alguien salió de la empresa. */
 export const UserRemoved = z.object({ userId: z.string(), email: z.email() });
+
+// Fase 4 (el historial): lo que hace un admin y antes no dejaba rastro.
+
+/** Un admin canceló una invitación (aceptarla o que caduque no es esto). */
+export const InviteCancelled = z.object({ email: z.email() });
+
+/** Un admin creó una llave de API: su nombre, para reconocerla en el historial. */
+export const ApiKeyCreated = z.object({ keyId: ApiKeyId, name: z.string() });
+
+/** Un admin borró una llave de API. */
+export const ApiKeyDeleted = z.object({ keyId: ApiKeyId, name: z.string() });
