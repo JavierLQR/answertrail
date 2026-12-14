@@ -1,6 +1,8 @@
 import type { DocumentView } from '@answertrail/contracts';
 
 import { Badge } from '@/components/ui/badge';
+import { formatTime } from '@/lib/format';
+import { useLiveProgress } from '@/lib/live-progress';
 
 const LABELS: Record<DocumentView['status'], string> = {
   PENDING: 'En cola',
@@ -18,11 +20,19 @@ const VARIANTS: Record<DocumentView['status'], 'default' | 'secondary' | 'destru
   FAILED: 'destructive',
 };
 
-/** El estado de un documento, y el motivo si falló. */
+/** El estado de un documento: su avance mientras se indexa (avisos en vivo) y el motivo si falló. */
 export function DocumentStatus({ document }: { document: DocumentView }) {
+  const progress = useLiveProgress(document.id);
   return (
     <div className="flex flex-col items-start gap-1">
       <Badge variant={VARIANTS[document.status]}>{LABELS[document.status]}</Badge>
+      {document.status === 'INDEXING' && progress && (
+        <span className="text-xs text-muted-foreground">
+          {progress.waitingUntil
+            ? `Esperando la cuota de la IA, hasta las ${formatTime(progress.waitingUntil)}`
+            : `${Math.round((progress.done / progress.total) * 100)}%`}
+        </span>
+      )}
       {document.failureReason && (
         <span className="text-xs text-muted-foreground">{document.failureReason}</span>
       )}

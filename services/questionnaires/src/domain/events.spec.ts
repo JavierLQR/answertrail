@@ -56,6 +56,17 @@ describe('questionnaireEvents', () => {
     ).toEqual([]);
   });
 
+  it('de PENDING a PARSING (llegó el archivo): QuestionnaireReceived', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: header({ status: 'PENDING' }),
+        new: header(),
+      }),
+    ).toEqual([{ ...envelope, type: 'QuestionnaireReceived', data: { questionnaireId: id } }]);
+  });
+
   it('de PARSING a ANSWERING: QuestionnaireParsed con el total', () => {
     expect(
       questionnaireEvents({

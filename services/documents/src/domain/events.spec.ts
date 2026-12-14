@@ -16,6 +16,20 @@ const doc = (overrides: Partial<DocumentRecord> = {}): DocumentRecord => ({
 });
 
 describe('documentEvents', () => {
+  it('de PENDING a EXTRACTING (llegó el PDF): DocumentReceived', () => {
+    expect(
+      documentEvents({ eventName: 'MODIFY', old: doc({ status: 'PENDING' }), new: doc() }),
+    ).toEqual([
+      {
+        type: 'DocumentReceived',
+        companyId: 'acme',
+        actorId: 'u_ana',
+        correlationId: 'c-1',
+        data: { documentId: 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW' },
+      },
+    ]);
+  });
+
   it('de EXTRACTING a INDEXING: DocumentTextExtracted con textKey y páginas', () => {
     expect(
       documentEvents({
@@ -69,10 +83,7 @@ describe('documentEvents', () => {
     expect(documentEvents({ eventName: 'REMOVE', old: doc({ status: 'PENDING' }) })).toEqual([]);
   });
 
-  it('INSERT y PENDING → EXTRACTING: nada', () => {
+  it('INSERT (el ticket de subida): nada', () => {
     expect(documentEvents({ eventName: 'INSERT', new: doc({ status: 'PENDING' }) })).toEqual([]);
-    expect(
-      documentEvents({ eventName: 'MODIFY', old: doc({ status: 'PENDING' }), new: doc() }),
-    ).toEqual([]);
   });
 });

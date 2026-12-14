@@ -24,7 +24,8 @@ import { QuestionnaireStatus } from './questionnaire-status';
 
 /**
  * La página "Cuestionarios": subir el Excel o CSV de un cliente y ver cómo va cada uno. Al subirlo se
- * abre el cuestionario. Hasta que lleguen los avisos en vivo (paso 5), se actualiza con "Actualizar".
+ * abre el cuestionario. Con Pusher configurado, los avisos en vivo la ponen al día sola; si no, se
+ * actualiza con "Actualizar".
  */
 export function QuestionnairesPage() {
   const questionnaires = useQuestionnaires();

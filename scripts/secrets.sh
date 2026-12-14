@@ -8,6 +8,9 @@
 # 2. Las claves de la IA, si están en .env (GEMINI_API_KEY y PINECONE_API_KEY):
 #      /answertrail/<env>/gemini/api-key y /answertrail/<env>/pinecone/api-key (SecureString)
 #    Estas sí se sobrescriben: así una clave nueva en .env llega al volver a ejecutarlo.
+# 3. Las de Pusher, si están las cuatro en .env (PUSHER_APP_ID, PUSHER_KEY, PUSHER_SECRET y
+#    PUSHER_CLUSTER): /answertrail/<env>/pusher, un SecureString con { appId, key, secret, cluster }.
+#    También se sobrescriben.
 #   bash scripts/secrets.sh dev
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -58,3 +61,22 @@ ai_key() {
 jwt_keys
 ai_key GEMINI_API_KEY "/answertrail/$ENV/gemini/api-key"
 ai_key PINECONE_API_KEY "/answertrail/$ENV/pinecone/api-key"
+
+# Las cuatro de Pusher, en un JSON, por archivo y sin imprimirlas. El JSON lo arma Node desde el
+# entorno, así ningún valor pasa por la línea de órdenes.
+pusher_keys() {
+  if [ -z "${PUSHER_APP_ID:-}" ] || [ -z "${PUSHER_KEY:-}" ] || [ -z "${PUSHER_SECRET:-}" ] ||
+    [ -z "${PUSHER_CLUSTER:-}" ]; then
+    echo "Sin las cuatro claves de Pusher en .env: la web no tendrá avisos en vivo"
+    return
+  fi
+  PUSHER_APP_ID=$PUSHER_APP_ID PUSHER_KEY=$PUSHER_KEY PUSHER_SECRET=$PUSHER_SECRET \
+    PUSHER_CLUSTER=$PUSHER_CLUSTER node -e 'const e = process.env;
+      process.stdout.write(JSON.stringify({ appId: e.PUSHER_APP_ID, key: e.PUSHER_KEY,
+        secret: e.PUSHER_SECRET, cluster: e.PUSHER_CLUSTER }))' >"$TMP/pusher.json"
+  aws_local ssm put-parameter --name "/answertrail/$ENV/pusher" --type SecureString --overwrite \
+    --value "file://$TMP/pusher.json" >/dev/null
+  echo "Claves de Pusher guardadas en SSM (/answertrail/$ENV/pusher)"
+}
+
+pusher_keys

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
-import { DOCUMENTS_KEY } from '../queries/use-documents';
+import { DOCUMENTS_KEY } from '@/lib/query-keys';
+
 import { deleteDocument } from '../services/documents';
 
 export function useDeleteDocument() {

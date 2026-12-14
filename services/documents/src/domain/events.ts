@@ -27,6 +27,9 @@ export function documentEvents({ eventName, old, new: current }: DocumentChange)
     actorId: current.uploadedBy,
     correlationId: current.correlationId,
   };
+  if (old.status === 'PENDING' && current.status === 'EXTRACTING') {
+    return [{ ...envelope, type: 'DocumentReceived', data: { documentId: current.documentId } }];
+  }
   if (old.status === 'EXTRACTING' && current.status === 'INDEXING') {
     return [
       {

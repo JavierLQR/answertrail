@@ -1,0 +1,23 @@
+# El servicio notifications: su build y su Terraform. Se lanza solo si cambia algo que le afecta.
+name: notifications
+
+on:
+  pull_request:
+    paths: &paths
+      - services/notifications/**
+      - packages/**
+      - infra/modules/**
+      - scripts/build-lambdas.mjs
+      - package-lock.json
+      - .github/workflows/notifications.yml
+      - .github/workflows/ci-service.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci-service.yml
+    with:
+      workspace: services/notifications
+      infra: services/notifications/infra

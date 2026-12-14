@@ -23,3 +23,8 @@ export function getParameter(name: string, options: { decrypt?: boolean } = {}):
   }
   return value;
 }
+
+/** Olvida un parámetro leído: la siguiente lectura vuelve a SSM (para claves que pueden cambiar). */
+export function forgetParameter(name: string): void {
+  cache.delete(name);
+}

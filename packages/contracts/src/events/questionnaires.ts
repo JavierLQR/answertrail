@@ -3,6 +3,9 @@ import { z } from 'zod';
 
 import { Citation, QuestionId, QuestionnaireId } from '../http/questionnaires';
 
+/** Llegó el archivo y se empiezan a leer sus preguntas (la web pasa de "En cola" a "Leyendo"). */
+export const QuestionnaireReceived = z.object({ questionnaireId: QuestionnaireId });
+
 /** Ya se leyeron sus preguntas: la web puede enseñar "0 de N". */
 export const QuestionnaireParsed = z.object({
   questionnaireId: QuestionnaireId,

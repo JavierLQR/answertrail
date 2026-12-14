@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { DOCUMENTS_KEY } from '../queries/use-documents';
 import { uploadToS3 } from '@/lib/direct-upload';
+import { DOCUMENTS_KEY } from '@/lib/query-keys';
 
 import { createUpload, deleteDocument } from '../services/documents';
 import { uploadDocument } from '../services/upload-document';

@@ -22,7 +22,8 @@ import { QuestionnaireStatus, QuestionStatus } from './questionnaire-status';
 
 /**
  * Un cuestionario: su estado y avance, y cada pregunta con su respuesta, sus citas (documento y
- * página) o el motivo por el que hay que revisarla. Hasta el paso 5, se actualiza con "Actualizar".
+ * página) o el motivo por el que hay que revisarla. Con Pusher configurado, las preguntas se llenan
+ * solas mientras se responden; si no, se actualiza con "Actualizar".
  */
 export function QuestionnairePage({ id }: { id: string }) {
   const query = useQuestionnaire(id);

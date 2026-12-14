@@ -42,6 +42,10 @@ for (const file of handlers) {
     target: 'node24',
     format: 'cjs',
     sourcemap: true,
+    // Sin esto, esbuild renombra una clase que choca con otra (AbortSignal → AbortSignal2) y las
+    // librerías que comprueban `constructor.name` fallan: node-fetch rechazaba la señal del timeout de
+    // Pusher y ningún aviso llegaba.
+    keepNames: true,
     external: NEST_OPTIONAL,
     logLevel: 'warning',
   });

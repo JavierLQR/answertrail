@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { uploadToS3 } from '@/lib/direct-upload';
+import { QUESTIONNAIRES_KEY } from '@/lib/query-keys';
 
-import { QUESTIONNAIRES_KEY } from '../queries/use-questionnaires';
 import { cancelUpload, createUpload } from '../services/questionnaires';
 import { uploadQuestionnaire } from '../services/upload-questionnaire';
 

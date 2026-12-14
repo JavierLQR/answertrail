@@ -3,6 +3,9 @@ import { z } from 'zod';
 
 import { DocumentId } from '../http/documents';
 
+/** Llegó el PDF y se empieza a leer (la web pasa de "En cola" a "Leyendo"). */
+export const DocumentReceived = z.object({ documentId: DocumentId });
+
 /** El texto del PDF ya está en S3 (`textKey`, un text.json): answering lo indexa. */
 export const DocumentTextExtracted = z.object({
   documentId: DocumentId,

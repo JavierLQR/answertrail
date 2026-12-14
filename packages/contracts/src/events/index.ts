@@ -8,6 +8,7 @@ import {
   DocumentIndexed,
   DocumentIndexFailed,
   DocumentIndexingProgress,
+  DocumentReceived,
   DocumentTextExtracted,
 } from './documents';
 import {
@@ -16,6 +17,7 @@ import {
   QuestionnaireFailed,
   QuestionnaireParsed,
   QuestionnaireReady,
+  QuestionnaireReceived,
   QuestionReceived,
 } from './questionnaires';
 
@@ -25,6 +27,7 @@ export {
   DocumentIndexed,
   DocumentIndexFailed,
   DocumentIndexingProgress,
+  DocumentReceived,
   DocumentText,
   DocumentTextExtracted,
 } from './documents';
@@ -34,6 +37,7 @@ export {
   QuestionnaireFailed,
   QuestionnaireParsed,
   QuestionnaireReady,
+  QuestionnaireReceived,
   QuestionReceived,
 } from './questionnaires';
 
@@ -50,12 +54,14 @@ export type EventEnvelope = z.infer<typeof EventEnvelope>;
 
 /** Todos los eventos, por nombre: con esto se valida su `data` al publicar y al recibir. */
 export const Events = {
+  DocumentReceived,
   DocumentTextExtracted,
   DocumentDeleted,
   DocumentFailed,
   DocumentIndexingProgress,
   DocumentIndexed,
   DocumentIndexFailed,
+  QuestionnaireReceived,
   QuestionnaireParsed,
   QuestionReceived,
   QuestionAnswered,

@@ -4,4 +4,4 @@ export { ifConditionHolds, isConditionFailure, PAGE_SIZE, toPage } from './dynam
 export { HttpError } from './http-error';
 export { logger } from './logger';
 export { lazy } from './lazy';
-export { getParameter } from './ssm';
+export { forgetParameter, getParameter } from './ssm';

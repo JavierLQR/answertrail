@@ -221,12 +221,14 @@ detalle van por query, por ejemplo `/cuestionario?id=q_123`.
 
 | Evento | Publica | Escuchan | Qué lleva | Fase |
 |---|---|---|---|---|
-| `DocumentTextExtracted` | documents | answering/indexer | documentId, nombre, puntero S3 al texto por página | 1 |
+| `DocumentReceived` *(paso 5)* | documents | notifications/live | documentId (llegó el PDF: "Leyendo") | 1 |
+| `DocumentTextExtracted` | documents | answering/indexer, notifications/live *(paso 5)* | documentId, nombre, puntero S3 al texto por página | 1 |
 | `DocumentIndexingProgress` | answering | notifications/live | documentId, done, total | 1 |
 | `DocumentIndexed` | answering | documents/indexed, notifications/live | documentId, trozos | 1 |
 | `DocumentIndexFailed` | answering | documents/indexed, notifications/live | documentId, motivo | 1 |
 | `DocumentDeleted` | documents | answering/indexer | documentId | 1 |
 | `DocumentFailed` *(mía)* | documents | notifications/live | documentId, etapa (`extraction` o `indexing`), motivo | 1 |
+| `QuestionnaireReceived` *(paso 5)* | questionnaires | notifications/live | questionnaireId (llegó el archivo: "Leyendo") | 1 |
 | `QuestionnaireParsed` *(mía)* | questionnaires | notifications/live | questionnaireId, total | 1 |
 | `QuestionReceived` | questionnaires | answering/answerer | questionnaireId, questionId, texto | 1 |
 | `QuestionAnswered` | answering | questionnaires/results, notifications/live | questionnaireId, questionId, estado (`ANSWERED` o `TO_REVIEW`), respuesta, citas, tokens | 1 |
@@ -384,6 +386,28 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
   - subida: lo mide el navegador con XHR;
   - indexado: `DocumentIndexingProgress`;
   - cuestionario: el navegador cuenta las preguntas respondidas, sin repetir.
+- *(decidido en el paso 5)*:
+  - un solo evento de Pusher, `update`, y el tipo de aviso dentro (`kind`: `document`,
+    `questionnaire` o `question`); `live` también avisa con `DocumentTextExtracted` (pasa a
+    "Indexando" sin esperar al primer avance) y no escucha `DocumentIndexFailed` (detrás llega
+    `DocumentFailed`);
+  - las claves, en un SecureString `/answertrail/<env>/pusher` con `{ appId, key, secret, cluster }`
+    (y `host`, `port` y `useTLS` para un Pusher local como soketi, con el que se probó en el
+    ensayo); sin claves, `live` descarta los avisos y `/realtime/auth` responde 503;
+  - un 4xx de Pusher se descarta (reintentar no lo arregla, y un aviso atrasado no sirve); un 5xx
+    se reintenta por la cola;
+  - en la web, las claves de la caché viven en `src/lib` (una feature no importa otra); un aviso de
+    una pregunta que no está en caché vuelve a pedir el GET en vez de sumar, y lo que hay que volver
+    a pedir se pide 3 s después del último aviso (10 s como mucho);
+  - *(tras la revisión del paso 5)* los avisos llegan sin orden garantizado, así que **nada
+    retrocede**: ni un aviso atrasado ni un GET con datos de antes cambian un documento, una
+    pregunta o un cuestionario a un estado anterior (`web/src/lib/monotonic.ts`), y con el
+    cuestionario ya listo una respuesta atrasada no suma (el aviso de listo trajo los totales);
+  - al quedar suscrita al canal (la primera vez y tras cada reconexión) la web vuelve a pedir el
+    estado, y si el permiso falla por algo pasajero lo reintenta a los 5 s;
+  - `live` reintenta una vez un 5xx (con 5 s de límite por petición) antes de dejárselo a la cola,
+    relee las claves de SSM cada minuto (y al recibir un 401/403), y su regla ata cada tipo de
+    evento a su servicio (`$or`).
 
 ## IA
 

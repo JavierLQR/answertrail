@@ -1,0 +1,111 @@
+# Las Lambdas de notifications: la api (POST /realtime/auth, detrás del API Gateway compartido) y live
+# (los eventos que la web enseña → Pusher). El API, el bus y el tema de alarmas los crea infra/shared,
+# que se despliega antes, y aquí se buscan por su nombre. Las claves de Pusher las pone
+# scripts/secrets.sh en SSM; sin ellas todo despliega, y la web no tiene avisos en vivo.
+
+data "aws_caller_identity" "current" {}
+
+data "aws_api_gateway_rest_api" "main" {
+  name = "answertrail-${local.environment}"
+}
+
+data "aws_cloudwatch_event_bus" "main" {
+  name = "answertrail-${local.environment}"
+}
+
+data "aws_sns_topic" "alarms" {
+  name = "answertrail-alarms-${local.environment}"
+}
+
+locals {
+  parameters           = "arn:aws:ssm:us-east-1:${data.aws_caller_identity.current.account_id}:parameter"
+  jwt_public_key_param = "/answertrail/${local.environment}/jwt/public-key"
+  pusher_param         = "/answertrail/${local.environment}/pusher"
+
+  # Leer las claves de Pusher (un SecureString): el parámetro, y descifrarlo solo a través de SSM.
+  pusher_statements = [
+    {
+      actions   = ["ssm:GetParameter"]
+      resources = ["${local.parameters}${local.pusher_param}"]
+    },
+    {
+      actions   = ["kms:Decrypt"]
+      resources = ["*"]
+      conditions = [{
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.us-east-1.amazonaws.com"]
+      }]
+    },
+  ]
+}
+
+module "api" {
+  source     = "../../../infra/modules/lambda"
+  name       = "answertrail-notifications-api-${local.environment}"
+  source_dir = "${path.module}/../dist/api"
+
+  environment = {
+    JWT_PUBLIC_KEY_PARAM    = local.jwt_public_key_param
+    PUSHER_PARAM            = local.pusher_param
+    POWERTOOLS_SERVICE_NAME = "notifications"
+  }
+
+  policy_statements = concat(local.pusher_statements, [{
+    actions   = ["ssm:GetParameter"]
+    resources = ["${local.parameters}${local.jwt_public_key_param}"]
+  }])
+}
+
+# Statement id propio: LocalStack se reserva los FunctionURL*.
+resource "aws_lambda_permission" "api" {
+  statement_id  = "AllowApiGatewayInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = module.api.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${data.aws_api_gateway_rest_api.main.execution_arn}/*/*"
+}
+
+# Los eventos que la web enseña, de los tres servicios que los publican.
+module "live" {
+  source     = "../../../infra/modules/event-consumer"
+  name       = "answertrail-notifications-live-${local.environment}"
+  source_dir = "${path.module}/../dist/live"
+
+  bus_name = data.aws_cloudwatch_event_bus.main.name
+  # Cada tipo, solo de su servicio: otro no puede hacerse pasar por él.
+  event_pattern = jsonencode({
+    "$or" = [
+      {
+        source        = ["answertrail.documents"]
+        "detail-type" = ["DocumentReceived", "DocumentTextExtracted", "DocumentFailed"]
+      },
+      {
+        source = ["answertrail.answering"]
+        "detail-type" = [
+          "DocumentIndexingProgress",
+          "DocumentIndexed",
+          "QuestionAnswered",
+          "QuestionDelayed",
+        ]
+      },
+      {
+        source = ["answertrail.questionnaires"]
+        "detail-type" = [
+          "QuestionnaireReceived",
+          "QuestionnaireParsed",
+          "QuestionnaireReady",
+          "QuestionnaireFailed",
+        ]
+      },
+    ]
+  })
+  alarm_topic_arn = data.aws_sns_topic.alarms.arn
+
+  environment = {
+    PUSHER_PARAM            = local.pusher_param
+    POWERTOOLS_SERVICE_NAME = "notifications"
+  }
+
+  policy_statements = local.pusher_statements
+}

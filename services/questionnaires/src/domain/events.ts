@@ -34,6 +34,8 @@ export function questionnaireEvents(change: QuestionnaireChange): OutgoingEvent[
   };
   const questionnaireId = current.questionnaireId;
   switch (current.status) {
+    case 'PARSING':
+      return [{ ...envelope, type: 'QuestionnaireReceived', data: { questionnaireId } }];
     case 'ANSWERING':
       return [
         {

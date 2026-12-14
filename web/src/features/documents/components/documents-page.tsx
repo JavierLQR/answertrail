@@ -26,8 +26,8 @@ const formatSize = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 /**
- * La página "Documentos": subir PDFs, ver en qué estado están y borrarlos. Hasta que lleguen los
- * avisos en vivo (Pusher, paso 5), la lista se actualiza al volver a la pestaña o con "Actualizar".
+ * La página "Documentos": subir PDFs, ver en qué estado están y borrarlos. Con Pusher configurado,
+ * los avisos en vivo la ponen al día sola; si no, se actualiza con "Actualizar".
  */
 export function DocumentsPage() {
   const documents = useDocuments();

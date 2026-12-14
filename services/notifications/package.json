@@ -1,0 +1,26 @@
+{
+  "name": "@answertrail/notifications",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src --passWithNoTests",
+    "test:int": "vitest run --dir test",
+    "build": "node ../../scripts/build-lambdas.mjs notifications"
+  },
+  "dependencies": {
+    "@answertrail/auth": "*",
+    "@answertrail/contracts": "*",
+    "@answertrail/lambda": "*",
+    "@aws-sdk/client-sqs": "^3.1189.0",
+    "@nestjs/common": "^11.2.12",
+    "pusher": "^5.3.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-cloudwatch-logs": "^3.1189.0",
+    "@aws-sdk/client-eventbridge": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0"
+  }
+}
