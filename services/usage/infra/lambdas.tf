@@ -35,12 +35,13 @@ module "consumer" {
         "detail-type" = ["QuestionnaireSubmitted"]
       },
       {
+        # DocumentIndexed lo publica answering, que es quien indexa (no documents).
         source        = ["answertrail.answering"]
-        "detail-type" = ["QuestionAnswered"]
+        "detail-type" = ["QuestionAnswered", "DocumentIndexed"]
       },
       {
         source        = ["answertrail.documents"]
-        "detail-type" = ["DocumentIndexed", "DocumentDeleted"]
+        "detail-type" = ["DocumentDeleted"]
       },
       {
         source        = ["answertrail.billing"]
