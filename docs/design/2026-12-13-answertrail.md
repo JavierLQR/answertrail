@@ -402,22 +402,42 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
     - sin las claves de la IA, el documento falla al momento con "la IA no está configurada";
     - si el documento se borra mientras se indexa, el indexer borra sus vectores al terminar;
     - un error que no es de cuota falla al tercer intento, y cualquiera al trigésimo.
+  - *(decidido en el paso 4)*: los embeddings van por la API REST de Gemini (la clase de LangChain
+    se traga los errores); el límite por minuto que no se pasa esperando no cuenta como error (el
+    mensaje vuelve en un minuto); y la entrega 30 cierra el documento sin intentarlo, porque un
+    intento que muere por el timeout no llega a publicar el fallo.
 - **Answerer, un grafo de LangGraph:** buscar → evaluar → responder / reformular / revisar.
   - Reformula como mucho 2 veces, es decir, 3 búsquedas en total. Busca 5 trozos (k = 5) y usa
     temperatura 0.
-  - Salida estructurada con `withStructuredOutput` y zod:
+  - Salida estructurada, comprobada con zod (al final por la API REST de Gemini, ver abajo):
     - `evaluar` devuelve `{ suficiente }`;
     - `responder` devuelve `{ respuesta, trozosUsados }`.
   - Las citas se arman con la metadata de los trozos usados; el modelo nunca las escribe.
   - `revisar` produce `TO_REVIEW` con el motivo.
+  - *(decidido en el paso 4)*:
+    - Gemini va por su API REST (`generateContent` con un `responseSchema`, y zod lo comprueba),
+      con la misma política de errores que los embeddings; el modelo es una variable de Terraform
+      (`gemini-2.5-flash-lite`, el de más cuota gratis);
+    - sin ningún trozo en el namespace (la empresa no tiene documentos listos), la pregunta queda
+      por revisar sin gastar llamadas a Gemini;
+    - una respuesta que no cita ningún trozo que exista queda por revisar, con su borrador;
+    - los prompts están en `services/answering/src/ai/prompts.ts`: las reglas van aparte
+      (`systemInstruction`), y la pregunta (la escribe el cliente, un tercero) y los trozos van en
+      sus bloques `<pregunta>` y `<documentos>`, como dato; a todo lo que viene de fuera se le
+      quitan esas etiquetas, para que nadie pueda cerrar un bloque y escribir fuera;
+    - una pregunta por invocación, con una guarda de tiempo antes de cada llamada; el límite por
+      minuto se espera ahí mismo solo si cabe en el tiempo que queda, y si no (o si se acaba el
+      tiempo), el mensaje vuelve en un minuto sin contar como error; la entrega 30 cierra la
+      pregunta sin intentarlo.
 - **Prompt injection:**
-  - el texto de los documentos es dato, no instrucciones;
+  - el texto de los documentos (y la pregunta, *desde el paso 4*) es dato, no instrucciones;
   - va delimitado en el prompt;
   - nada de lo que diga un documento dispara acciones.
-- **Prompts:** en archivos versionados, en `services/answering/src/prompts/`.
+- **Prompts:** en archivos versionados (al final, `services/answering/src/ai/prompts.ts`).
 - **Ritmo de Gemini:**
   - la cola de `answerer` tiene `maximum_concurrency = 2`;
-  - LangChain reintenta los 429 con espera, y después reintenta SQS;
+  - el límite por minuto (429) se espera; si no cabe, reintenta SQS (*desde el paso 4*, sin
+    LangChain: ver arriba);
   - el último intento termina en `TO_REVIEW`.
 - **La cuota diaria gratis de Gemini** (decidido con el usuario, a raíz del revisor):
   - **Tamaños de la demo:** unas 30 preguntas por cuestionario y PDFs de unas 30 páginas. Cada
@@ -647,6 +667,20 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
 - **En la fase 3**, con la saga, `QuestionReceived` sale al llegar `QuotaReserved` y no al crear
   las preguntas.
 - **S3:** `companies/<companyId>/questionnaires/<id>/original.xlsx` y `…/export.xlsx`.
+- *(decidido en el paso 4)*:
+  - el parser lee la columna titulada "Pregunta" o "Question" (o la primera), una pregunta por
+    fila, salta las vacías, entiende el CSV con ";" de Excel en español y admite 500 preguntas;
+  - cada pregunta guarda también el `correlationId` y quién subió el cuestionario: el relay arma el
+    sobre de `QuestionReceived` sin leer la cabecera;
+  - guardar las preguntas es un `PutItem` con condición por pregunta, no un `BatchWrite`: un
+    reintento de S3 llega cuando ya hay respuestas, y no debe devolverlas a `PENDING`;
+  - la clave de la pregunta no lleva la empresa: Q4 comprueba `companyId` en la condición, y la
+    cabecera tiene que estar en `PARSING` o `ANSWERING` (si no, la transacción la crearía);
+  - las respuestas pueden llegar con el cuestionario aún en `PARSING`: cuentan, y el parser lo
+    cierra al pasar a `ANSWERING` si ya están todas; `results` intenta cerrarlo siempre, también
+    con una respuesta repetida;
+  - `DELETE /questionnaires/{id}` solo vale mientras espera su archivo: la web cancela así una
+    subida que no llegó a S3.
 
 ### `notifications` (acordado)
 
@@ -731,6 +765,9 @@ Pendiente: se diseña al llegar a cada fase.
 15. **El límite para no pasarse:**
     - **Regla de tres:** se extrae a algo compartido con la tercera copia, no antes. Por ejemplo,
       las subidas prefirmadas están en 2 servicios y se quedan donde están.
+      - *(cambiado en el paso 4)* jscpd marca ya la segunda copia, así que lo técnico se extrae
+        entonces: el POST prefirmado, los clientes de S3 y las ayudas de DynamoDB están en
+        `packages/lambda` desde que `questionnaires` los usó.
     - La lógica de negocio parecida entre servicios se queda duplicada: mejor eso que atarlos.
 
 ## Stack

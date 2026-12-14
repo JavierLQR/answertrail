@@ -2,6 +2,7 @@
 // entidad de DynamoDB-Toolbox: valida lo que se escribe y tipa lo que se lee.
 // Diseño completo en docs/design (Modelo de datos · documents).
 import { DocumentStatus } from '@answertrail/contracts';
+import { ifConditionHolds, isConditionFailure, PAGE_SIZE, toPage } from '@answertrail/lambda';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { Entity } from 'dynamodb-toolbox/entity';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
@@ -18,8 +19,6 @@ import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
 import { prefix } from 'dynamodb-toolbox/transformers/prefix';
 
 import type { DocumentRecord, DocumentRef, DocumentsStore } from '../domain/types';
-
-const PAGE_SIZE = 25;
 
 // companyId "acme" se guarda como PK "COMPANY#acme" y documentId como SK "DOC#d_…"; al leer vuelven
 // a ser "acme" y "d_…". El nombre de la entidad va en "type", como dice el diseño.
@@ -58,20 +57,6 @@ export function parseDocumentImage(image: Record<string, unknown>): DocumentReco
   return imageFormatter.format(image);
 }
 
-// Que falle la condición de una escritura no es un error: el documento no estaba como se esperaba.
-const isConditionFailure = (error: unknown) =>
-  error instanceof Error && error.name === 'ConditionalCheckFailedException';
-
-async function ifConditionHolds(write: Promise<unknown>): Promise<boolean> {
-  try {
-    await write;
-    return true;
-  } catch (error) {
-    if (isConditionFailure(error)) return false;
-    throw error;
-  }
-}
-
 export function createDocumentsStore(
   doc: DynamoDBDocumentClient,
   tableName: string,
@@ -101,9 +86,7 @@ export function createDocumentsStore(
           exclusiveStartKey: cursor ? { PK: partition, SK: `DOC#${cursor}` } : undefined,
         })
         .send();
-      const items = Items.slice(0, PAGE_SIZE);
-      const last = items.at(-1);
-      return { items, nextCursor: Items.length > PAGE_SIZE && last ? last.documentId : null };
+      return toPage(Items, (document) => document.documentId);
     },
 
     removeDocument(ref: DocumentRef): Promise<boolean> {

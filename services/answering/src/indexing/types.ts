@@ -6,7 +6,7 @@ import type { DocumentText, OutgoingEvent } from '@answertrail/contracts';
 export type Chunk = { id: string; text: string; page: number };
 
 /** Lo que guarda cada vector en Pinecone, para citar documento y página al responder. */
-type ChunkMetadata = {
+export type ChunkMetadata = {
   documentId: string;
   documentName: string;
   page: number;
@@ -14,22 +14,6 @@ type ChunkMetadata = {
 };
 
 export type Vector = { id: string; values: number[]; metadata: ChunkMetadata };
-
-/** Gemini respondió 429 por la cuota diaria gratis: no es un fallo, hay que esperar. */
-export class QuotaExceededError extends Error {
-  constructor(cause?: unknown) {
-    super('Se acabó la cuota diaria de Gemini', { cause });
-    this.name = 'QuotaExceededError';
-  }
-}
-
-/** Un fallo que no se arregla reintentando (falta configuración, por ejemplo). */
-export class PermanentIndexingError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'PermanentIndexingError';
-  }
-}
 
 export interface IndexingDeps {
   /** El text.json del documento, o undefined si ya no existe (el documento se borró). */

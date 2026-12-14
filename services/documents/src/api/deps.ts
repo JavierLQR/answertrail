@@ -3,8 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { createAccessTokenVerifier, type Verify } from '@answertrail/auth';
 import { awsClientConfig, getParameter, lazy, loadConfig } from '@answertrail/lambda';
+import { s3Clients } from '@answertrail/lambda/s3';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { S3Client } from '@aws-sdk/client-s3';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { ulid } from 'ulid';
 
@@ -22,13 +22,7 @@ async function build(): Promise<ApiDeps> {
   const config = loadConfig(DocumentsApiConfig);
   const publicKey = await getParameter(config.JWT_PUBLIC_KEY_PARAM);
   const doc = DynamoDBDocumentClient.from(new DynamoDBClient(awsClientConfig()));
-  // forcePathStyle: LocalStack en localhost necesita las URLs como host/bucket/archivo.
-  const s3 = new S3Client({ ...awsClientConfig(), forcePathStyle: true });
-  const presignS3 = new S3Client({
-    ...awsClientConfig(),
-    ...(config.UPLOADS_ENDPOINT && { endpoint: config.UPLOADS_ENDPOINT }),
-    forcePathStyle: true,
-  });
+  const { s3, presignS3 } = s3Clients(config.UPLOADS_ENDPOINT);
   return {
     ...createDocumentsStore(doc, config.TABLE_NAME),
     ...createDocumentFiles({ s3, presignS3, bucket: config.BUCKET_NAME }),

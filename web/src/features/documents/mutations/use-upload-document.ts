@@ -2,7 +2,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { DOCUMENTS_KEY } from '../queries/use-documents';
-import { createUpload, deleteDocument, uploadToS3 } from '../services/documents';
+import { uploadToS3 } from '@/lib/direct-upload';
+
+import { createUpload, deleteDocument } from '../services/documents';
 import { uploadDocument } from '../services/upload-document';
 
 /** Sube un PDF con su porcentaje (ver uploadDocument). */

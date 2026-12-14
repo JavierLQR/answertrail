@@ -1,5 +1,7 @@
 import type { CreateUploadBody, UploadTicket } from '@answertrail/contracts';
 
+import { directUpload } from '@/lib/direct-upload';
+
 import { checkFile } from './check-file';
 
 type UploadDeps = {
@@ -12,23 +14,26 @@ type UploadDeps = {
   deleteDocument(id: string): Promise<void>;
 };
 
-/**
- * Sube un PDF: lo comprueba, pide el permiso a la API y lo sube a S3. Si la subida a S3 falla, borra
- * el documento recién creado: así no queda una fila "en cola" que nunca recibirá su archivo.
- */
+/** Sube un PDF (ver directUpload): si la subida a S3 falla, borra el documento recién creado. */
 export async function uploadDocument(
   file: File,
   deps: UploadDeps,
   onProgress: (percent: number) => void,
 ): Promise<void> {
-  const problem = checkFile(file);
-  if (problem) throw new Error(problem);
-  const ticket = await deps.createUpload({ fileName: file.name, size: file.size });
-  onProgress(0);
-  try {
-    await deps.uploadToS3(ticket.upload, file, onProgress);
-  } catch (error) {
-    await deps.deleteDocument(ticket.document.id).catch(() => undefined); // si tampoco se puede, el TTL lo borra
-    throw error;
-  }
+  await directUpload(
+    file,
+    {
+      check: checkFile,
+      create: async (body) => {
+        const ticket = await deps.createUpload(body);
+        return { id: ticket.document.id, upload: ticket.upload };
+      },
+      uploadToS3: deps.uploadToS3,
+      remove: async (id) => {
+        await deps.deleteDocument(id); // borra el documento esté como esté
+        return true;
+      },
+    },
+    onProgress,
+  );
 }

@@ -1,6 +1,22 @@
 import { Pinecone } from '@pinecone-database/pinecone';
+import { z } from 'zod';
 
 import type { Vector } from '../indexing/types';
+
+const ChunkMetadata = z.object({
+  documentId: z.string(),
+  documentName: z.string(),
+  page: z.number().int().positive(),
+  text: z.string(),
+});
+
+/** La metadata de los trozos encontrados, validada: lo que llega de fuera no se da por bueno. */
+export function toFoundChunks(matches: { metadata?: unknown }[]): Vector['metadata'][] {
+  return matches.flatMap((match) => {
+    const parsed = ChunkMetadata.safeParse(match.metadata);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 /** El índice de Pinecone, con un namespace por empresa: lo de una empresa nunca se mezcla. */
 export function createVectorIndex(apiKey: string, indexName: string) {
@@ -8,6 +24,14 @@ export function createVectorIndex(apiKey: string, indexName: string) {
   return {
     async upsert(namespace: string, vectors: Vector[]): Promise<void> {
       await index.namespace(namespace).upsert({ records: vectors });
+    },
+
+    /** Los topK trozos más parecidos al vector, con lo que se guardó de cada uno. */
+    async query(namespace: string, vector: number[], topK: number): Promise<Vector['metadata'][]> {
+      const { matches = [] } = await index
+        .namespace(namespace)
+        .query({ vector, topK, includeMetadata: true });
+      return toFoundChunks(matches);
     },
 
     async existingIds(namespace: string, ids: string[]): Promise<Set<string>> {

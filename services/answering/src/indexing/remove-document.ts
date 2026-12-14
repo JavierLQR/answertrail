@@ -1,6 +1,7 @@
 import type { ReceivedEvent } from '@answertrail/contracts';
 
-import { type IndexingDeps, PermanentIndexingError } from './types';
+import { PermanentAiError } from '../ai/errors';
+import type { IndexingDeps } from './types';
 
 /** Un documento borrado: fuera sus vectores (los ids empiezan por <documentId>#). */
 export async function removeDocument(
@@ -11,7 +12,7 @@ export async function removeDocument(
     await deps.deleteByPrefix(event.companyId, `${event.data.documentId}#`);
   } catch (error) {
     // Sin la IA configurada nunca se indexó nada: no hay vectores que borrar.
-    if (error instanceof PermanentIndexingError) return;
+    if (error instanceof PermanentAiError) return;
     throw error;
   }
 }

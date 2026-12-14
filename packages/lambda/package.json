@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./nest": "./src/nest.ts"
+    "./nest": "./src/nest.ts",
+    "./s3": "./src/s3.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -13,7 +14,9 @@
   },
   "dependencies": {
     "@aws-lambda-powertools/logger": "^2.37.0",
+    "@aws-sdk/client-s3": "^3.1189.0",
     "@aws-sdk/client-ssm": "^3.1189.0",
+    "@aws-sdk/s3-presigned-post": "^3.1189.0",
     "@codegenie/serverless-express": "^5.0.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",

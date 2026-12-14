@@ -7,7 +7,7 @@ module "relay" {
   name        = var.name
   source_dir  = var.source_dir
   environment = var.environment
-  timeout     = 30
+  timeout     = var.timeout
 
   policy_statements = [
     {
@@ -22,6 +22,11 @@ module "relay" {
     {
       actions   = ["events:PutEvents"]
       resources = [var.bus_arn]
+      conditions = [{
+        test     = "StringEquals"
+        variable = "events:source"
+        values   = [var.event_source]
+      }]
     },
     {
       # El trigger deja en la DLQ los lotes que agotan sus reintentos, con el permiso del relay.
@@ -42,7 +47,7 @@ resource "aws_lambda_event_source_mapping" "stream" {
 
   # LATEST: empieza por los cambios que lleguen desde ahora (TRIM_HORIZON repetiría las últimas 24 h).
   starting_position = "LATEST"
-  batch_size        = 100
+  batch_size        = var.batch_size
 
   # El relay devuelve qué registro falló, y AWS reintenta desde él (sin repetir los anteriores).
   function_response_types = ["ReportBatchItemFailures"]

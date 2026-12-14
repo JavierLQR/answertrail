@@ -13,5 +13,6 @@
   "minTokens": 60,
   "gitignore": true,
   "reporters": ["console"],
-  "exitCode": 1
+  "exitCode": 1,
+  "ignorePattern": ["import[\\s\\S]*?from\\s+'[^']+';"]
 }

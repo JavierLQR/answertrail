@@ -3,9 +3,8 @@
 import type { DocumentView } from '@answertrail/contracts';
 import { type ChangeEvent, useRef } from 'react';
 
+import { ListSkeleton } from '@/components/list-skeleton';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
-import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
   TableBody,
@@ -14,7 +13,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { ApiError } from '@/lib/api';
+import { UploadProgress } from '@/components/upload-progress';
+import { formatDate } from '@/lib/format';
+import { friendlyError as friendly } from '@/lib/friendly-error';
 
 import { useDeleteDocument } from '../mutations/use-delete-document';
 import { useUploadDocument } from '../mutations/use-upload-document';
@@ -23,14 +24,6 @@ import { DocumentStatus } from './document-status';
 
 const formatSize = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-
-const formatDate = (iso: string) =>
-  new Date(iso).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
-
-// Los errores de la API (y los de validación) llevan un código para el programa; a la persona, un
-// texto. Los nuestros (checkFile, la subida a S3) ya vienen escritos para ella.
-const friendly = (error: Error, fallback: string) =>
-  error instanceof ApiError || error.name === 'ZodError' ? fallback : error.message;
 
 /**
  * La página "Documentos": subir PDFs, ver en qué estado están y borrarlos. Hasta que lleguen los
@@ -83,12 +76,7 @@ export function DocumentsPage() {
         </div>
       </div>
 
-      {upload.progress !== null && (
-        <div className="flex flex-col gap-1">
-          <span className="text-sm">Subiendo… {upload.progress}%</span>
-          <Progress value={upload.progress} />
-        </div>
-      )}
+      <UploadProgress progress={upload.progress} />
       {upload.error && (
         <p role="alert" className="text-sm text-destructive">
           {friendly(upload.error, 'No se pudo preparar la subida. Inténtalo de nuevo.')}
@@ -101,11 +89,7 @@ export function DocumentsPage() {
       )}
 
       {documents.isPending ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-        </div>
+        <ListSkeleton />
       ) : documents.isError ? (
         <p className="text-sm text-destructive">No pudimos cargar los documentos. Actualiza.</p>
       ) : items.length === 0 ? (

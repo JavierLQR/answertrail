@@ -10,6 +10,14 @@ import {
   DocumentIndexingProgress,
   DocumentTextExtracted,
 } from './documents';
+import {
+  QuestionAnswered,
+  QuestionDelayed,
+  QuestionnaireFailed,
+  QuestionnaireParsed,
+  QuestionnaireReady,
+  QuestionReceived,
+} from './questionnaires';
 
 export {
   DocumentDeleted,
@@ -20,6 +28,14 @@ export {
   DocumentText,
   DocumentTextExtracted,
 } from './documents';
+export {
+  QuestionAnswered,
+  QuestionDelayed,
+  QuestionnaireFailed,
+  QuestionnaireParsed,
+  QuestionnaireReady,
+  QuestionReceived,
+} from './questionnaires';
 
 /** Lo que lleva todo evento además de su `data`. */
 export const EventEnvelope = z.object({
@@ -40,6 +56,12 @@ export const Events = {
   DocumentIndexingProgress,
   DocumentIndexed,
   DocumentIndexFailed,
+  QuestionnaireParsed,
+  QuestionReceived,
+  QuestionAnswered,
+  QuestionDelayed,
+  QuestionnaireReady,
+  QuestionnaireFailed,
 } as const;
 export type EventType = keyof typeof Events;
 

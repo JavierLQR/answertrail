@@ -78,6 +78,9 @@ function Shell({ user, children }: { user: ReactNode; children: ReactNode }) {
           <Link href="/documents" className="text-muted-foreground hover:text-foreground">
             Documentos
           </Link>
+          <Link href="/questionnaires" className="text-muted-foreground hover:text-foreground">
+            Cuestionarios
+          </Link>
         </nav>
         <div className="flex items-center gap-3 text-sm">{user}</div>
       </header>

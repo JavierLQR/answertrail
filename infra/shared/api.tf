@@ -4,9 +4,10 @@
 
 locals {
   routes = {
-    auth      = { service = "accounts", public = true } # entrar, renovar y salir: todavía no hay sesión
-    me        = { service = "accounts", public = false }
-    documents = { service = "documents", public = false }
+    auth           = { service = "accounts", public = true } # entrar, renovar y salir: todavía no hay sesión
+    me             = { service = "accounts", public = false }
+    documents      = { service = "documents", public = false }
+    questionnaires = { service = "questionnaires", public = false }
   }
 
   # Cada prefijo tiene dos recursos: /<prefijo> y /<prefijo>/{proxy+}, los dos con ANY.

@@ -5,7 +5,7 @@ import { chunkPages } from './chunks';
 import { fakeDeps } from './fake-deps';
 import { indexDocument } from './index-document';
 import { removeDocument } from './remove-document';
-import { PermanentIndexingError, QuotaExceededError } from './types';
+import { PermanentAiError, QuotaExceededError, RateLimitedError } from '../ai/errors';
 
 const DOC = 'd_01KCB8Z7V3M4N5P6Q7R8S9T0VW';
 const TEXT_KEY = `companies/acme/documents/${DOC}/text.json`;
@@ -146,6 +146,35 @@ describe('indexDocument', () => {
     ]);
   });
 
+  it('en el último intento posible (el 30) ya no se intenta: DocumentIndexFailed', async () => {
+    // Si los intentos anteriores murieron por el timeout (sin llegar al catch), este es el que cierra.
+    const { deps, delivery, published } = fakeDeps({ [TEXT_KEY]: { pages: pagesOf(3) } });
+
+    await indexDocument(extracted, delivery(30), deps);
+
+    expect(types(published)).toEqual(['DocumentIndexFailed']);
+    expect(published[0]).toMatchObject({
+      data: { reason: 'se agotaron los intentos de indexarlo' },
+    });
+  });
+
+  it('el límite por minuto que no se pasa esperando: vuelve en un minuto, sin contar como error', async () => {
+    const { deps, delivery, published, retries, requeued } = fakeDeps({
+      [TEXT_KEY]: { pages: pagesOf(3) },
+    });
+    deps.embed = async () => {
+      throw new RateLimitedError('Gemini: demasiadas peticiones por minuto', 40_000);
+    };
+
+    await expect(indexDocument(extracted, delivery(2), deps)).rejects.toBeInstanceOf(
+      RateLimitedError,
+    );
+
+    expect(retries).toEqual([60]);
+    expect(requeued).toEqual([]);
+    expect(types(published)).toEqual([]);
+  });
+
   it('las esperas de cuota no gastan intentos: un error en la recepción 8 se reencola', async () => {
     const fake = fakeDeps({ [TEXT_KEY]: { pages: pagesOf(3) } });
     fake.deps.embed = async () => {
@@ -158,12 +187,16 @@ describe('indexDocument', () => {
     expect(types(fake.published)).toEqual([]);
   });
 
-  it('si a la Lambda le queda poco tiempo, corta y se reencola antes de que la maten', async () => {
+  it('si a la Lambda le queda poco tiempo, corta y vuelve en un minuto, sin contar como error', async () => {
+    // Un documento grande puede necesitar varias invocaciones: retoma donde se quedó.
     const fake = fakeDeps({ [TEXT_KEY]: { pages: pagesOf(25) } });
 
-    await indexDocument(extracted, fake.delivery(1, { remainingMs: 5_000 }), fake.deps);
+    await expect(
+      indexDocument(extracted, fake.delivery(1, { remainingMs: 5_000 }), fake.deps),
+    ).rejects.toThrow('se acabó el tiempo de la Lambda');
 
-    expect(fake.requeued).toHaveLength(1);
+    expect(fake.retries).toEqual([60]);
+    expect(fake.requeued).toEqual([]);
     expect(types(fake.published)).not.toContain('DocumentIndexed');
   });
 
@@ -283,7 +316,7 @@ describe('removeDocument', () => {
   it('sin la IA configurada no hay vectores que borrar: no falla', async () => {
     const fake = fakeDeps();
     fake.deps.deleteByPrefix = async () => {
-      throw new PermanentIndexingError('la IA no está configurada');
+      throw new PermanentAiError('la IA no está configurada');
     };
 
     await expect(

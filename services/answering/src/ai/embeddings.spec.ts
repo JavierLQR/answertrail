@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { PermanentIndexingError, QuotaExceededError } from '../indexing/types';
-import { createEmbedder } from './embeddings';
+import { PermanentAiError, QuotaExceededError, RateLimitedError } from './errors';
+import { createEmbedder, createQueryEmbedder } from './embeddings';
 
 const vector = (size = 768) => Array.from({ length: size }, (_, i) => i / size);
 const json = (status: number, body: unknown) =>
@@ -79,13 +79,13 @@ describe('createEmbedder (Gemini por su API REST)', () => {
     expect(sleep).toHaveBeenCalledWith(2000);
   });
 
-  it('400 de clave no válida: PermanentIndexingError', async () => {
+  it('400 de clave no válida: PermanentAiError', async () => {
     const { fetch } = fakeFetch(
       geminiError(400, 'INVALID_ARGUMENT', 'API key not valid. Please pass a valid API key.'),
     );
 
     await expect(createEmbedder('mala', { fetch, sleep: noSleep })(['uno'])).rejects.toBeInstanceOf(
-      PermanentIndexingError,
+      PermanentAiError,
     );
   });
 
@@ -97,7 +97,7 @@ describe('createEmbedder (Gemini por su API REST)', () => {
     );
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(QuotaExceededError);
-    expect(error).not.toBeInstanceOf(PermanentIndexingError);
+    expect(error).not.toBeInstanceOf(PermanentAiError);
   });
 
   it('un vector de otro tamaño es un error (Pinecone espera 768)', async () => {
@@ -106,5 +106,33 @@ describe('createEmbedder (Gemini por su API REST)', () => {
     await expect(createEmbedder('clave', { fetch, sleep: noSleep })(['uno'])).rejects.toThrow(
       '768',
     );
+  });
+
+  it('createQueryEmbedder: un vector para la consulta, pidiendo RETRIEVAL_QUERY', async () => {
+    const { fetch, requests } = fakeFetch(json(200, { embeddings: [{ values: vector() }] }));
+
+    const query = await createQueryEmbedder('clave', { fetch, sleep: noSleep })('¿Cifráis?');
+
+    expect(query).toHaveLength(768);
+    expect(JSON.parse(String(requests[0]!.init.body)).requests[0]).toMatchObject({
+      content: { parts: [{ text: '¿Cifráis?' }] },
+      taskType: 'RETRIEVAL_QUERY',
+    });
+  });
+
+  it('el límite por minuto que no se pasa tras sus esperas: RateLimitedError con la espera de Gemini', async () => {
+    const limited = () =>
+      geminiError(429, 'RESOURCE_EXHAUSTED', 'Too many requests', [
+        quotaFailure('EmbedContentRequestsPerMinutePerProjectPerModel-FreeTier'),
+        retryInfo('41s'),
+      ]);
+    const { fetch } = fakeFetch(limited());
+
+    const error = await createEmbedder('clave', { fetch, sleep: noSleep, rateLimitWaits: 0 })([
+      'uno',
+    ]).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(RateLimitedError);
+    expect(error).toMatchObject({ retryAfterMs: 41_000 });
   });
 });

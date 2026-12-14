@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+
+import { questionnaireEvents } from './events';
+import type { QuestionnaireRecord, QuestionRecord } from './types';
+
+const id = 'q_01KCB8Z7V3M4N5P6Q7R8S9T0VW';
+const header = (overrides: Partial<QuestionnaireRecord> = {}): QuestionnaireRecord => ({
+  companyId: 'acme',
+  questionnaireId: id,
+  fileName: 'seguridad.xlsx',
+  size: 1234,
+  format: 'xlsx',
+  status: 'PARSING',
+  total: 0,
+  done: 0,
+  toReview: 0,
+  uploadedBy: 'u_ana',
+  correlationId: 'c-1',
+  createdAt: '2026-12-13T12:00:00.000Z',
+  ...overrides,
+});
+const question = (overrides: Partial<QuestionRecord> = {}): QuestionRecord => ({
+  questionnaireId: id,
+  questionId: '0007',
+  companyId: 'acme',
+  correlationId: 'c-1',
+  uploadedBy: 'u_ana',
+  row: 8,
+  text: '¿Cifráis los datos en reposo?',
+  status: 'PENDING',
+  ...overrides,
+});
+const envelope = { companyId: 'acme', actorId: 'u_ana', correlationId: 'c-1' };
+
+describe('questionnaireEvents', () => {
+  it('una pregunta nueva: QuestionReceived con su texto', () => {
+    expect(questionnaireEvents({ kind: 'question', eventName: 'INSERT', new: question() })).toEqual(
+      [
+        {
+          ...envelope,
+          type: 'QuestionReceived',
+          data: { questionnaireId: id, questionId: '0007', text: '¿Cifráis los datos en reposo?' },
+        },
+      ],
+    );
+  });
+
+  it('una pregunta que cambia (su respuesta): nada', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'question',
+        eventName: 'MODIFY',
+        old: question(),
+        new: question({ status: 'ANSWERED', answer: 'Sí' }),
+      }),
+    ).toEqual([]);
+  });
+
+  it('de PARSING a ANSWERING: QuestionnaireParsed con el total', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: header(),
+        new: header({ status: 'ANSWERING', total: 12 }),
+      }),
+    ).toEqual([
+      { ...envelope, type: 'QuestionnaireParsed', data: { questionnaireId: id, total: 12 } },
+    ]);
+  });
+
+  it('a READY: QuestionnaireReady con respondidas (done - toReview) y por revisar', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: header({ status: 'ANSWERING', total: 12, done: 12, toReview: 3 }),
+        new: header({ status: 'READY', total: 12, done: 12, toReview: 3 }),
+      }),
+    ).toEqual([
+      {
+        ...envelope,
+        type: 'QuestionnaireReady',
+        data: { questionnaireId: id, answered: 9, toReview: 3 },
+      },
+    ]);
+  });
+
+  it('a FAILED: QuestionnaireFailed con el motivo', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: header(),
+        new: header({ status: 'FAILED', failureReason: 'no tiene preguntas' }),
+      }),
+    ).toEqual([
+      {
+        ...envelope,
+        type: 'QuestionnaireFailed',
+        data: { questionnaireId: id, reason: 'no tiene preguntas' },
+      },
+    ]);
+  });
+
+  it('la cabecera sin cambio de estado (el contador), creada o borrada por el TTL: nada', () => {
+    const answering = header({ status: 'ANSWERING', total: 12, done: 4 });
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: answering,
+        new: { ...answering, done: 5 },
+      }),
+    ).toEqual([]);
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'INSERT',
+        new: header({ status: 'PENDING' }),
+      }),
+    ).toEqual([]);
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'REMOVE',
+        old: header({ status: 'PENDING' }),
+      }),
+    ).toEqual([]);
+  });
+});

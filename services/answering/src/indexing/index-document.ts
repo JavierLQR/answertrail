@@ -6,28 +6,25 @@ import type { ReceivedEvent } from '@answertrail/contracts';
 import type { Delivery } from '@answertrail/contracts/bus';
 
 import { chunkPages } from './chunks';
-import { type Chunk, type IndexingDeps, PermanentIndexingError, QuotaExceededError } from './types';
+import {
+  OutOfTimeError,
+  PermanentAiError,
+  QuotaExceededError,
+  RateLimitedError,
+  shortReason,
+} from '../ai/errors';
+import type { Chunk, IndexingDeps } from './types';
 
 const BATCH_SIZE = 10;
 const QUOTA_WAIT_SECONDS = 60 * 60;
+/** El límite por minuto que no se pasó esperando, o quedarse sin tiempo: vuelve en un minuto. */
+const SHORT_WAIT_SECONDS = 60;
 /** Errores (no esperas de cuota) que se aguantan: al tercero, el documento falla. */
 const ERROR_ATTEMPTS = 3;
-/** El maxReceiveCount de la cola: el último intento posible, también para las esperas de cuota. */
+/** El maxReceiveCount de la cola: en esa entrega ya no se intenta, se cierra (ver abajo). */
 const LAST_RECEIVE = 30;
 /** Si a la Lambda le queda menos que esto, se corta y se reencola antes de que la maten. */
 const TIME_MARGIN_MS = 30_000;
-
-class OutOfTimeError extends Error {
-  constructor() {
-    super('se acabó el tiempo de la Lambda');
-  }
-}
-
-/** El primer renglón del error, corto: es lo que verá la persona en "Falló". */
-const shortReason = (error: unknown) => {
-  const line = (error instanceof Error ? error.message : String(error)).split('\n')[0]!.trim();
-  return line.length > 120 ? `${line.slice(0, 120)}…` : line;
-};
 
 export async function indexDocument(
   event: ReceivedEvent<'DocumentTextExtracted'>,
@@ -54,7 +51,7 @@ export async function indexDocument(
         );
       await deps.deleteByPrefix(namespace, `${documentId}#`);
     } catch (error) {
-      if (!(error instanceof PermanentIndexingError)) throw error; // sin IA no se escribió nada
+      if (!(error instanceof PermanentAiError)) throw error; // sin IA no se escribió nada
     }
   };
   const fail = async (reason: string) => {
@@ -62,13 +59,18 @@ export async function indexDocument(
     await deps.publish({ ...from, type: 'DocumentIndexFailed', data: { documentId, reason } });
   };
 
+  // La última entrega posible no intenta nada: cierra el documento. Si los intentos anteriores murieron
+  // por el timeout (sin llegar al catch), sin esto el mensaje acabaría en la DLQ y el documento, colgado.
+  if (delivery.receiveCount >= LAST_RECEIVE)
+    return await fail('se agotaron los intentos de indexarlo');
+
   try {
     // Defensa en profundidad: el texto tiene que ser el de este documento de esta empresa.
     if (textKey !== `companies/${event.companyId}/documents/${documentId}/text.json`) {
-      throw new PermanentIndexingError('el evento apunta a un texto que no es el del documento');
+      throw new PermanentAiError('el evento apunta a un texto que no es el del documento');
     }
     const text = await deps.readText(textKey);
-    if (!text) throw new PermanentIndexingError('no se encontró el texto del documento');
+    if (!text) throw new PermanentAiError('no se encontró el texto del documento');
     chunks = await chunkPages(documentId, text.pages);
 
     for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
@@ -107,9 +109,14 @@ export async function indexDocument(
       data: { documentId, chunks: chunks.length },
     });
   } catch (error) {
-    if (error instanceof PermanentIndexingError) return await fail(error.message);
-    const last = delivery.receiveCount >= LAST_RECEIVE;
-    if (error instanceof QuotaExceededError && !last) {
+    if (error instanceof PermanentAiError) return await fail(error.message);
+    if (error instanceof RateLimitedError || error instanceof OutOfTimeError) {
+      // Tampoco son fallos (el límite por minuto, o el tiempo que se fue en sus esperas): vuelve en
+      // un minuto, sin gastar intentos de error. La entrega 30 lo acota.
+      await delivery.retryIn(SHORT_WAIT_SECONDS);
+      throw error;
+    }
+    if (error instanceof QuotaExceededError) {
       // No es un fallo: se espera una hora a que vuelva la cuota, sin gastar intentos de error.
       const waitingUntil = new Date(deps.now().getTime() + QUOTA_WAIT_SECONDS * 1000).toISOString();
       await deps.publish({
@@ -120,7 +127,7 @@ export async function indexDocument(
       await delivery.retryIn(QUOTA_WAIT_SECONDS);
       throw error;
     }
-    if (last || delivery.errorCount + 1 >= ERROR_ATTEMPTS) {
+    if (delivery.errorCount + 1 >= ERROR_ATTEMPTS) {
       return await fail(`no se pudo indexar: ${shortReason(error)}`);
     }
     // Un error más: una copia vuelve en un rato (30 s, 60 s…), y esta se da por buena.

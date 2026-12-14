@@ -110,6 +110,7 @@ module "relay" {
     POWERTOOLS_SERVICE_NAME = "documents"
   }
 
+  event_source    = "answertrail.documents"
   stream_arn      = aws_dynamodb_table.documents.stream_arn
   bus_arn         = data.aws_cloudwatch_event_bus.main.arn
   alarm_topic_arn = data.aws_sns_topic.alarms.arn

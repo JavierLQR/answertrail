@@ -1,5 +1,6 @@
 export { awsClientConfig } from './aws';
 export { loadConfig } from './config';
+export { ifConditionHolds, isConditionFailure, PAGE_SIZE, toPage } from './dynamo';
 export { HttpError } from './http-error';
 export { logger } from './logger';
 export { lazy } from './lazy';
