@@ -461,7 +461,7 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
   - *(decidido en el paso 4)*:
     - Gemini va por su API REST (`generateContent` con un `responseSchema`, y zod lo comprueba),
       con la misma política de errores que los embeddings; el modelo es una variable de Terraform
-      (`gemini-2.5-flash-lite`, el de más cuota gratis);
+      (`gemini-3.5-flash-lite`, el de más cuota gratis; el 2.5 ya no se da a claves nuevas);
     - sin ningún trozo en el namespace (la empresa no tiene documentos listos), la pregunta queda
       por revisar sin gastar llamadas a Gemini;
     - una respuesta que no cita ningún trozo que exista queda por revisar, con su borrador;
