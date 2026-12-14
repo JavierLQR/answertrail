@@ -49,6 +49,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   }
   return (
     <Shell
+      admin={me.role === 'admin'}
       user={
         <>
           <span>
@@ -65,8 +66,19 @@ export function SessionGate({ children }: { children: ReactNode }) {
   );
 }
 
-/** El marco de las páginas privadas: cabecera con la marca y, a la derecha, quién eres. */
-function Shell({ user, children }: { user: ReactNode; children: ReactNode }) {
+/**
+ * El marco de las páginas privadas: cabecera con la marca y, a la derecha, quién eres. "Ajustes"
+ * solo se enseña a un admin.
+ */
+function Shell({
+  user,
+  admin = false,
+  children,
+}: {
+  user: ReactNode;
+  admin?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="min-h-screen">
       <header className="flex items-center justify-between border-b px-6 py-3">
@@ -81,6 +93,11 @@ function Shell({ user, children }: { user: ReactNode; children: ReactNode }) {
           <Link href="/questionnaires" className="text-muted-foreground hover:text-foreground">
             Cuestionarios
           </Link>
+          {admin && (
+            <Link href="/settings/team" className="text-muted-foreground hover:text-foreground">
+              Ajustes
+            </Link>
+          )}
         </nav>
         <div className="flex items-center gap-3 text-sm">{user}</div>
       </header>

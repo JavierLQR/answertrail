@@ -1,5 +1,6 @@
-# La tabla de accounts: empresas, usuarios, fichas de email y refresh tokens, todos en una tabla con
-# claves genéricas PK/SK (diseño en docs/design, Modelo de datos · accounts).
+# La tabla de accounts: empresas, usuarios, invitaciones, llaves, fichas de búsqueda (email y huella
+# de llave) y refresh tokens, todos en una tabla con claves genéricas PK/SK (diseño en docs/design,
+# Modelo de datos · accounts).
 resource "aws_dynamodb_table" "accounts" {
   name         = "answertrail-accounts-${local.environment}"
   billing_mode = "PAY_PER_REQUEST"
@@ -16,7 +17,8 @@ resource "aws_dynamodb_table" "accounts" {
     type = "S"
   }
 
-  # DynamoDB borra solos los refresh tokens caducados (puede tardar: el código también mira la fecha).
+  # DynamoDB borra solos los refresh tokens y las invitaciones caducadas (puede tardar: el código
+  # también mira la fecha).
   ttl {
     attribute_name = "expiresAt"
     enabled        = true

@@ -49,6 +49,38 @@ describe('exportQuestionnaire', () => {
     });
   });
 
+  it('una llave (system) solo exporta los aprobados: uno listo sin aprobar, 403', async () => {
+    const erp: Principal = { userId: 'key:k_1', companyId: 'acme', role: 'system' };
+    const ready = await withQuestionnaire('READY');
+    await expect(exportQuestionnaire(erp, QNR, ready.deps)).rejects.toMatchObject({
+      status: 403,
+      code: 'questionnaire-not-approved',
+    });
+    expect(ready.downloads).toEqual([]);
+
+    const approved = await withQuestionnaire('APPROVED');
+    await expect(exportQuestionnaire(erp, QNR, approved.deps)).resolves.toMatchObject({
+      url: expect.stringContaining('export.xlsx'),
+    });
+
+    // Ni con su llave ve los de otra empresa.
+    const other: Principal = { ...erp, companyId: 'beta' };
+    await expect(exportQuestionnaire(other, QNR, approved.deps)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('una llave (system) y uno que aún se responde: también 403 questionnaire-not-approved', async () => {
+    const erp: Principal = { userId: 'key:k_1', companyId: 'acme', role: 'system' };
+    for (const status of ['PENDING', 'ANSWERING', 'FAILED'] as const) {
+      const fake = await withQuestionnaire(status);
+      await expect(exportQuestionnaire(erp, QNR, fake.deps), status).rejects.toMatchObject({
+        status: 403,
+        code: 'questionnaire-not-approved',
+      });
+    }
+  });
+
   it('mientras se responde: 409 questionnaire-not-ready; el de otra empresa: 404', async () => {
     const fake = await withQuestionnaire('ANSWERING');
 

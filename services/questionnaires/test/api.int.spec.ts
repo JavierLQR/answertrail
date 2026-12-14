@@ -7,6 +7,7 @@
 //   npm run test:int -- questionnaires        (ver scripts/test-int.sh)
 import { createAccessTokenSigner, type Principal } from '@answertrail/auth';
 import {
+  CreatedApiKey,
   ExportTicket,
   QuestionnaireDetail,
   QuestionnaireList,
@@ -14,6 +15,7 @@ import {
   QuestionnaireUploadTicket,
   QuestionnaireView,
   QuestionView,
+  TokenResponse,
 } from '@answertrail/contracts';
 import {
   DeleteRuleCommand,
@@ -29,6 +31,7 @@ import {
   ReceiveMessageCommand,
   SQSClient,
 } from '@aws-sdk/client-sqs';
+import { execFileSync } from 'node:child_process';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -52,8 +55,9 @@ const eventBridge = new EventBridgeClient(aws);
 const bus = `answertrail-${env}`;
 
 const run = `it-${Date.now()}`;
-const ana: Principal = { userId: 'u_it_ana', companyId: `${run}-a`, role: 'admin' };
-const beto: Principal = { userId: 'u_it_beto', companyId: `${run}-b`, role: 'admin' };
+// Sus userId de verdad los da el alta de su empresa (beforeAll).
+const ana: Principal = { userId: '', companyId: `${run}-a`, role: 'admin' };
+const beto: Principal = { userId: '', companyId: `${run}-b`, role: 'admin' };
 const sessions = new Map<Principal, string>();
 
 let queueUrl: string;
@@ -136,7 +140,40 @@ beforeAll(async () => {
     new GetParameterCommand({ Name: `/answertrail/${env}/jwt/private-key`, WithDecryption: true }),
   );
   const sign = createAccessTokenSigner(Parameter!.Value!);
-  for (const user of [ana, beto]) sessions.set(user, await sign(user));
+  // Las dos empresas existen de verdad en accounts, con su admin (la API de llaves comprueba que
+  // quien crea una llave sigue siendo admin): se dan de alta con su script, como una empresa real.
+  for (const user of [ana, beto]) {
+    const userId = execFileSync(
+      'npm',
+      [
+        'run',
+        '-s',
+        'create-company',
+        '-w',
+        'services/accounts',
+        '--',
+        user.companyId,
+        'Prueba',
+        `${user.companyId}@example.com`,
+        'Admin',
+      ],
+      {
+        cwd: new URL('../../..', import.meta.url).pathname,
+        env: {
+          ...process.env,
+          TABLE_NAME: `answertrail-accounts-${env}`,
+          AWS_ENDPOINT_URL: endpoint,
+          AWS_ACCESS_KEY_ID: 'test',
+          AWS_SECRET_ACCESS_KEY: 'test',
+          AWS_REGION: 'us-east-1',
+        },
+      },
+    )
+      .toString()
+      .trim();
+    user.userId = userId;
+    sessions.set(user, await sign(user));
+  }
 
   // Una cola que recibe los eventos de questionnaires de las dos empresas de la prueba.
   ({ QueueUrl: queueUrl } = (await sqs.send(new CreateQueueCommand({ QueueName: rule }))) as {
@@ -172,8 +209,37 @@ afterAll(async () => {
   await sqs.send(new DeleteQueueCommand({ QueueUrl: queueUrl }));
 });
 
+/**
+ * Una llave de API de verdad para `user` (creada por la API de accounts) y su JWT `system`. Al
+ * terminar, `revoke` la borra.
+ */
+async function systemFor(user: Principal) {
+  const created = await call(user, 'POST', '/keys', { name: 'ERP de prueba' });
+  expect(created.status).toBe(201);
+  const key = CreatedApiKey.parse(await created.json());
+  const exchanged = await fetch(`${apiBase}/auth/token`, {
+    method: 'POST',
+    headers: { 'x-api-key': key.secret },
+  });
+  const { accessToken } = TokenResponse.parse(await exchanged.json());
+  return {
+    call: (method: string, path: string, body?: unknown) =>
+      fetch(`${apiBase}${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          ...(body !== undefined && { 'content-type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+    revoke: () => call(user, 'DELETE', `/keys/${key.keyId}`),
+  };
+}
+
 describe('questionnaires desplegado, de punta a punta', () => {
   let ready: QuestionnaireDetail;
+  /** Uno listo pero sin aprobar (el CSV, con preguntas por revisar). */
+  let notApproved: string;
 
   it('un Excel de 3 preguntas: se leen, se responden (por revisar, con su motivo) y queda READY', async () => {
     const file = await xlsxWith([
@@ -303,6 +369,7 @@ describe('questionnaires desplegado, de punta a punta', () => {
   it('un CSV de Excel en español (con ";"): sus preguntas, en la columna "Pregunta"', async () => {
     const file = csvWith(['Nº;Pregunta', '1;¿Tenéis ISO 27001?', '2;¿Auditáis los accesos?']);
     const questionnaire = await uploadQuestionnaire(ana, 'clientes.csv', file);
+    notApproved = questionnaire.id;
 
     const detail = await waitForStatus(ana, questionnaire.id, 'READY');
     expect(detail.questions.map((question) => question.text)).toEqual([
@@ -314,6 +381,66 @@ describe('questionnaires desplegado, de punta a punta', () => {
     expect(approve.status).toBe(409);
     expect(await approve.json()).toMatchObject({ code: 'questions-to-review' });
   }, 150_000);
+
+  it('una llave de API (system): lista, ve y exporta solo lo aprobado; 403 en todo lo demás', async () => {
+    const approved = ready.questionnaire.id;
+    const system = await systemFor(ana);
+    try {
+      // Solo lo aprobado: ni en la lista ni en el detalle aparece lo que nadie ha aprobado aún.
+      const list = QuestionnaireList.parse(
+        await (await system.call('GET', '/questionnaires')).json(),
+      );
+      expect(list.items.map((item) => item.id)).toContain(approved);
+      expect(list.items.map((item) => item.id)).not.toContain(notApproved);
+      expect((await system.call('GET', `/questionnaires/${approved}`)).status).toBe(200);
+      const draft = await system.call('GET', `/questionnaires/${notApproved}`);
+      expect(draft.status).toBe(403);
+      expect(await draft.json()).toMatchObject({ code: 'questionnaire-not-approved' });
+      const exported = await system.call('POST', `/questionnaires/${approved}/export`);
+      expect(exported.status).toBe(200);
+      expect(ExportTicket.parse(await exported.json()).url).toContain('export.xlsx');
+
+      const early = await system.call('POST', `/questionnaires/${notApproved}/export`);
+      expect(early.status).toBe(403);
+      expect(await early.json()).toMatchObject({ code: 'questionnaire-not-approved' });
+
+      // Subir, corregir, aprobar, cancelar, los documentos y los avisos en vivo: no.
+      for (const [method, path, body] of [
+        ['POST', '/questionnaires/uploads', {}],
+        ['PATCH', `/questionnaires/${notApproved}/questions/0001`, { answer: 'x', basedOn: null }],
+        ['POST', `/questionnaires/${notApproved}/approve`, undefined],
+        ['DELETE', `/questionnaires/${notApproved}`, undefined],
+        ['GET', '/documents', undefined],
+        ['POST', '/documents/uploads', {}],
+        [
+          'POST',
+          '/realtime/auth',
+          { socketId: '1.2', channelName: `private-company-${ana.companyId}` },
+        ],
+      ] as const) {
+        const response = await system.call(method, path, body);
+        expect(response.status, `${method} ${path}`).toBe(403);
+        expect(await response.json()).toMatchObject({ code: 'forbidden' });
+      }
+    } finally {
+      await system.revoke();
+    }
+  });
+
+  it('la llave de otra empresa no ve nada de esta: 404, y su lista no lo trae', async () => {
+    const approved = ready.questionnaire.id;
+    const other = await systemFor(beto);
+    try {
+      expect((await other.call('GET', `/questionnaires/${approved}`)).status).toBe(404);
+      expect((await other.call('POST', `/questionnaires/${approved}/export`)).status).toBe(404);
+      const list = QuestionnaireList.parse(
+        await (await other.call('GET', '/questionnaires')).json(),
+      );
+      expect(list.items.map((item) => item.id)).not.toContain(approved);
+    } finally {
+      await other.revoke();
+    }
+  });
 
   it('un archivo que no es un Excel: FAILED con el motivo, y sale QuestionnaireFailed', async () => {
     const questionnaire = await uploadQuestionnaire(

@@ -8,12 +8,14 @@ revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
 Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
 corre en LocalStack.
 
-> **Estado:** fase 1, paso 6 de 7. Ya funcionan el login con Google, la sesión en cookies, los
-> documentos (subir un PDF, sacar su texto página por página e indexarlo en Pinecone con los
-> embeddings de Gemini) y los cuestionarios: subir un Excel o CSV, leer sus preguntas y responder
-> cada una con la IA, citando documento y página, o dejarla por revisar con el motivo. Con Pusher,
-> la web se pone al día sola mientras tanto. Una persona corrige lo que quedó por revisar, aprueba
-> y descarga el Excel del cliente respondido. El diseño completo está en
+> **Estado:** fase 1 completa (7 de 7 pasos). Ya funcionan el login con Google, la sesión en
+> cookies, los documentos (subir un PDF, sacar su texto página por página e indexarlo en Pinecone
+> con los embeddings de Gemini) y los cuestionarios: subir un Excel o CSV, leer sus preguntas y
+> responder cada una con la IA, citando documento y página, o dejarla por revisar con el motivo.
+> Con Pusher, la web se pone al día sola mientras tanto. Una persona corrige lo que quedó por
+> revisar, aprueba y descarga el Excel del cliente respondido. Un admin invita a su equipo, crea
+> llaves de API para sus sistemas y registra el webhook de su empresa: al aprobar, su sistema
+> recibe un aviso firmado y se lleva el Excel con su llave. El diseño completo está en
 > [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md), y las decisiones,
 > en [docs/adr](docs/adr).
 
@@ -42,6 +44,9 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    citas o "Por revisar" con el motivo. Con las claves de Pusher, todo se actualiza solo; sin ellas,
    con "Actualizar". Corrige o acepta las que quedaron por revisar, pulsa "Aprobar" y "Descargar
    Excel": es el archivo del cliente con la respuesta, la evidencia y el estado de cada pregunta.
+6. Como admin, en "Ajustes": invita a tu equipo (entran con Google con ese email), crea una llave
+   de API y registra el webhook de tu empresa. Con [acme-webhooks](#repos-relacionados) desplegado,
+   aprobar un cuestionario hace que su receptor reciba el aviso y su worker guarde el Excel.
 
 Los atajos llaman a los scripts de `scripts/`, que es donde está explicado cada paso. Desplegar un
 solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answering`,
@@ -53,6 +58,19 @@ solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answerin
   `notifications`): los tests de integración contra tu LocalStack ya desplegado. Al terminar
   borran lo que crearon (los cuestionarios de prueba se quedan, en empresas `it-…`: todavía no se
   pueden borrar).
+
+## Para el sistema de una empresa
+
+- **Su llave:** en "Ajustes → Llaves de API" (el secreto `at_…` se ve una sola vez). Se cambia por
+  un JWT de 15 minutos con `POST /auth/token` y la cabecera `x-api-key`, y se manda en
+  `Authorization: Bearer`. Con él, solo lista y ve cuestionarios y exporta los aprobados.
+- **Su webhook:** en "Ajustes → Webhook". Cada aprobación llega como un `POST` firmado con
+  [Standard Webhooks](https://www.standardwebhooks.com): `webhook-id`, `webhook-timestamp`,
+  `webhook-signature` (`v1,<base64>`) y `webhook-event`, con el cuerpo
+  `{ type, id, occurredAt, data: { questionnaireId } }`. Comprueba la firma con tu secreto
+  `whsec_…`, rechaza los de más de 5 minutos e ignora los `webhook-id` repetidos. Si no responde
+  2xx, se reintenta a los 30 s, 1 min, 2 min… hasta 10 veces. Ver los ADR
+  [0010](docs/adr/0010-roles-y-llaves-de-api.md) y [0011](docs/adr/0011-webhooks-firmados.md).
 
 ## Arquitectura
 
@@ -74,7 +92,8 @@ solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answerin
 6. **En vivo.** `notifications/live` reenvía el avance a Pusher, y la web llena las filas y las
    barras de progreso sin preguntar.
 7. **Aprobar.** Cuando una persona aprueba, `notifications/sender` envía un webhook firmado al
-   sistema de la empresa ([acme-webhooks](#repos-relacionados) hace de cliente).
+   sistema de la empresa, lo reintenta si no responde y apunta cada intento. El sistema descarga el
+   Excel con su llave de API ([acme-webhooks](#repos-relacionados) hace de cliente).
 
 ## Microservicios
 
@@ -125,8 +144,9 @@ answertrail/
 
 ## Repos relacionados
 
-- **acme-webhooks:** hace del sistema de una empresa cliente. Recibe el webhook, comprueba la firma
-  e ignora los repetidos.
+- **acme-webhooks** (`../acme-webhooks`): hace del sistema de una empresa cliente, con su propio
+  Terraform en el mismo LocalStack. Recibe el webhook, comprueba la firma y la hora, ignora los
+  repetidos y, en segundo plano, descarga el Excel aprobado con su llave.
 - **aws-terraform-nestjs:** el importador de CSV con el que se aprendieron las piezas de este
   proyecto.
 

@@ -1,13 +1,14 @@
 // La tabla de accounts: el único sitio que conoce las claves (PK/SK) y DynamoDB. Cada tipo de ficha es
 // una entidad de DynamoDB-Toolbox con su esquema: valida lo que se escribe y tipa lo que se lee.
 // Diseño completo en docs/design (Modelo de datos · accounts).
-import { Role } from '@answertrail/contracts';
-import { HttpError } from '@answertrail/lambda';
+import { MemberRole } from '@answertrail/contracts';
+import { HttpError, ifConditionHolds, retryOnConflict } from '@answertrail/lambda';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { Entity } from 'dynamodb-toolbox/entity';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
 import { GetItemCommand } from 'dynamodb-toolbox/entity/actions/get';
 import { PutItemCommand } from 'dynamodb-toolbox/entity/actions/put';
+import { ConditionCheck } from 'dynamodb-toolbox/entity/actions/transactCheck';
 import { DeleteTransaction } from 'dynamodb-toolbox/entity/actions/transactDelete';
 import { PutTransaction } from 'dynamodb-toolbox/entity/actions/transactPut';
 import { execute, isTransactionCancelled } from 'dynamodb-toolbox/entity/actions/transactWrite';
@@ -15,16 +16,24 @@ import { item } from 'dynamodb-toolbox/schema/item';
 import { number } from 'dynamodb-toolbox/schema/number';
 import { string } from 'dynamodb-toolbox/schema/string';
 import { Table } from 'dynamodb-toolbox/table';
+import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
 import { prefix } from 'dynamodb-toolbox/transformers/prefix';
 import { ulid } from 'ulid';
 
-import type { EmailRecord, RefreshRecord, UserRecord } from '../domain/types';
+import type {
+  EmailRecord,
+  InviteRecord,
+  KeyRecord,
+  RefreshRecord,
+  UserRecord,
+} from '../domain/types';
 
 // Las claves salen de los datos: companyId "acme" se guarda como PK "COMPANY#acme", y al leer vuelve
 // a ser "acme". Las SK fijas (PROFILE, EMAIL, REFRESH) se ponen solas y no se devuelven.
 const pk = <P extends string>(name: P) => string().key().savedAs('PK').transform(prefix(name));
 const fixedSk = <V extends string>(value: V) => string().key().savedAs('SK').const(value).hidden();
-const role = () => string().enum(...Role.options);
+// En la tabla solo hay personas: `system` es el rol de un token de llave, nunca de un USER#.
+const role = () => string().enum(...MemberRole.options);
 
 /** ¿Se canceló la transacción porque falló la condición de la operación número `index`? */
 const conditionFailed = (error: unknown, index: number) =>
@@ -66,6 +75,7 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
     }),
   });
 
+  // La de una persona lleva su userId; la de una invitación, no, y caduca con ella (TTL).
   const Email = new Entity({
     name: 'email',
     table,
@@ -74,8 +84,50 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
       email: pk('EMAIL'),
       sk: fixedSk('EMAIL'),
       companyId: string(),
-      userId: string(),
+      userId: string().optional(),
       role: role(),
+      expiresAt: number().optional(),
+    }),
+  });
+
+  const Invite = new Entity({
+    name: 'invite',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: pk('COMPANY'),
+      email: string().key().savedAs('SK').transform(prefix('INVITE')),
+      role: role(),
+      invitedBy: string(),
+      expiresAt: number(),
+    }),
+  });
+
+  const Key = new Entity({
+    name: 'key',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: pk('COMPANY'),
+      keyId: string().key().savedAs('SK').transform(prefix('KEY')),
+      name: string(),
+      prefix: string(),
+      hash: string(),
+      createdAt: string(),
+      createdBy: string().optional(),
+    }),
+  });
+
+  // La ficha de búsqueda por la huella de una llave (A3): de qué empresa es y qué llave.
+  const KeyHash = new Entity({
+    name: 'keyhash',
+    table,
+    timestamps: false,
+    schema: item({
+      hash: pk('KEYHASH'),
+      sk: fixedSk('KEY'),
+      companyId: string(),
+      keyId: string(),
     }),
   });
 
@@ -95,7 +147,11 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
   return {
     async getEmail(email: string): Promise<EmailRecord | undefined> {
       const { Item } = await Email.build(GetItemCommand).key({ email }).send();
-      return Item && { companyId: Item.companyId, userId: Item.userId };
+      if (!Item) return undefined;
+      const { companyId, userId, role, expiresAt = 0 } = Item;
+      return userId
+        ? { kind: 'user', companyId, userId }
+        : { kind: 'invite', companyId, role, expiresAt };
     },
 
     async getUser(companyId: string, userId: string): Promise<UserRecord | undefined> {
@@ -110,6 +166,210 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
       ]);
       if (!user.Item || !company.Item) return undefined;
       return { user: user.Item, companyName: company.Item.name };
+    },
+
+    /** A2: las personas y las invitaciones de la empresa, en una sola consulta. */
+    async listTeam(companyId: string) {
+      const { Items = [] } = await table
+        .build(QueryCommand)
+        .entities(User, Invite)
+        .query({ partition: `COMPANY#${companyId}` })
+        .options({ showEntityAttr: true, maxPages: Infinity })
+        .send();
+      const users: UserRecord[] = [];
+      const invites: InviteRecord[] = [];
+      for (const { entity, ...found } of Items) {
+        if (entity === 'user') users.push(found as UserRecord);
+        else invites.push(found as InviteRecord);
+      }
+      return { users, invites };
+    },
+
+    /**
+     * La invitación y su ficha de email, en una transacción. La ficha solo se escribe si el email
+     * está libre o era una invitación ya caducada (el TTL tarda en borrarla).
+     */
+    async createInvite(invite: InviteRecord, nowSeconds: number): Promise<boolean> {
+      const { companyId, email, role, expiresAt } = invite;
+      try {
+        await retryOnConflict(() =>
+          execute(
+            Invite.build(PutTransaction).item(invite),
+            Email.build(PutTransaction)
+              .item({ email, companyId, role, expiresAt })
+              .options({
+                condition: {
+                  or: [
+                    { attr: 'email', exists: false },
+                    {
+                      and: [
+                        { attr: 'userId', exists: false },
+                        { attr: 'expiresAt', lt: nowSeconds },
+                      ],
+                    },
+                  ],
+                },
+              }),
+          ),
+        );
+        return true;
+      } catch (error) {
+        if (conditionFailed(error, 1)) return false;
+        throw error;
+      }
+    },
+
+    /**
+     * Acepta la invitación en una transacción: borra INVITE#, crea el USER# y reescribe la ficha de
+     * email como de una persona (sin expiresAt, así el TTL ya no la toca). Si la invitación ya no
+     * está, o la ficha ya no es una invitación de esta empresa, no cambia nada.
+     */
+    async acceptInvite(
+      invite: { companyId: string; email: string; role: UserRecord['role']; expiresAt: number },
+      name: string,
+    ): Promise<UserRecord | undefined> {
+      const { companyId, email, role, expiresAt } = invite;
+      const user: UserRecord = { companyId, userId: `u_${ulid()}`, email, name, role };
+      try {
+        await retryOnConflict(() =>
+          execute(
+            Invite.build(DeleteTransaction)
+              .key({ companyId, email })
+              .options({ condition: { attr: 'email', exists: true } }),
+            User.build(PutTransaction).item(user),
+            // La ficha tiene que ser aún la invitación que se leyó: si el admin la cambió (otro rol,
+            // otra fecha), no se acepta con lo viejo.
+            Email.build(PutTransaction)
+              .item({ email, companyId, userId: user.userId, role })
+              .options({
+                condition: {
+                  and: [
+                    { attr: 'companyId', eq: companyId },
+                    { attr: 'userId', exists: false },
+                    { attr: 'role', eq: role },
+                    { attr: 'expiresAt', eq: expiresAt },
+                  ],
+                },
+              }),
+          ),
+        );
+        return user;
+      } catch (error) {
+        if (conditionFailed(error, 0) || conditionFailed(error, 2)) return undefined;
+        throw error;
+      }
+    },
+
+    /**
+     * Cancela una invitación. Primero su ficha de email, solo si aún es una invitación de esta
+     * empresa (pudo caducar y ser ahora de otra); después el INVITE#. Si se corta entre los dos, el
+     * admin la sigue viendo y la vuelve a cancelar.
+     */
+    async deleteInvite(companyId: string, email: string): Promise<boolean> {
+      await ifConditionHolds(
+        Email.build(DeleteItemCommand)
+          .key({ email })
+          .options({
+            condition: {
+              and: [
+                { attr: 'companyId', eq: companyId },
+                { attr: 'userId', exists: false },
+              ],
+            },
+          })
+          .send(),
+      );
+      return ifConditionHolds(
+        Invite.build(DeleteItemCommand)
+          .key({ companyId, email })
+          .options({ condition: { attr: 'email', exists: true } })
+          .send(),
+      );
+    },
+
+    /**
+     * Quita a una persona: su USER# y su ficha de email, en una transacción que además comprueba que
+     * quien quita sigue siendo admin. Dos admins que se quitan a la vez: la segunda transacción ve
+     * que su autor ya no está y no quita a nadie.
+     */
+    async removeUser(
+      companyId: string,
+      userId: string,
+      removedBy: string,
+    ): Promise<'removed' | 'not-found' | 'not-admin'> {
+      return retryOnConflict(async () => {
+        const { Item } = await User.build(GetItemCommand).key({ companyId, userId }).send();
+        if (!Item) return 'not-found';
+        try {
+          await execute(
+            User.build(DeleteTransaction)
+              .key({ companyId, userId })
+              .options({ condition: { attr: 'userId', exists: true } }),
+            Email.build(DeleteTransaction)
+              .key({ email: Item.email })
+              .options({ condition: { attr: 'userId', eq: userId } }),
+            User.build(ConditionCheck)
+              .key({ companyId, userId: removedBy })
+              .condition({ attr: 'role', eq: 'admin' }),
+          );
+          return 'removed';
+        } catch (error) {
+          if (conditionFailed(error, 2)) return 'not-admin';
+          if (conditionFailed(error, 0)) return 'not-found';
+          throw error; // un TransactionConflict lo reintenta retryOnConflict
+        }
+      });
+    },
+
+    /** A4: las llaves de la empresa. */
+    async listKeys(companyId: string): Promise<KeyRecord[]> {
+      const { Items = [] } = await table
+        .build(QueryCommand)
+        .entities(Key)
+        .query({ partition: `COMPANY#${companyId}`, range: { beginsWith: 'KEY#' } })
+        .options({ maxPages: Infinity })
+        .send();
+      return Items.map((key) => ({ ...key, createdBy: key.createdBy ?? null }));
+    },
+
+    /** KEY# y KEYHASH# en una transacción: o las dos, o ninguna. */
+    async createKey(key: Omit<KeyRecord, 'keyId'>): Promise<KeyRecord> {
+      const record: KeyRecord = { ...key, keyId: `k_${ulid()}` };
+      await retryOnConflict(() =>
+        execute(
+          Key.build(PutTransaction).item({ ...record, createdBy: record.createdBy ?? undefined }),
+          KeyHash.build(PutTransaction)
+            .item({ hash: key.hash, companyId: key.companyId, keyId: record.keyId })
+            .options({ condition: { attr: 'hash', exists: false } }),
+        ),
+      );
+      return record;
+    },
+
+    /** Borra KEY# y KEYHASH# en una transacción. false si la llave no es de esa empresa. */
+    async deleteKey(companyId: string, keyId: string): Promise<boolean> {
+      return retryOnConflict(async () => {
+        const { Item } = await Key.build(GetItemCommand).key({ companyId, keyId }).send();
+        if (!Item) return false;
+        try {
+          await execute(
+            Key.build(DeleteTransaction)
+              .key({ companyId, keyId })
+              .options({ condition: { attr: 'keyId', exists: true } }),
+            KeyHash.build(DeleteTransaction).key({ hash: Item.hash }),
+          );
+          return true;
+        } catch (error) {
+          if (conditionFailed(error, 0)) return false;
+          throw error; // un TransactionConflict lo reintenta retryOnConflict
+        }
+      });
+    },
+
+    /** A3: de quién es esta huella de llave. */
+    async findKey(hash: string): Promise<{ companyId: string; keyId: string } | undefined> {
+      const { Item } = await KeyHash.build(GetItemCommand).key({ hash }).send();
+      return Item && { companyId: Item.companyId, keyId: Item.keyId };
     },
 
     async saveRefresh(hash: string, record: RefreshRecord): Promise<void> {

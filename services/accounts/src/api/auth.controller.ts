@@ -1,9 +1,10 @@
 import { readCookie, REFRESH_COOKIE } from '@answertrail/auth';
-import { GoogleLoginBody } from '@answertrail/contracts';
+import { GoogleLoginBody, type TokenResponse } from '@answertrail/contracts';
 import { HttpError } from '@answertrail/lambda';
 import { ZodPipe } from '@answertrail/lambda/nest';
-import { Body, Controller, Headers, HttpCode, Post, Res } from '@nestjs/common';
+import { Body, Controller, Header, Headers, HttpCode, Post, Res } from '@nestjs/common';
 
+import { exchangeKey } from '../domain/keys';
 import { loginWithGoogle } from '../domain/login';
 import { logout as endSession } from '../domain/logout';
 import { refreshSession } from '../domain/refresh';
@@ -13,7 +14,10 @@ import { getDeps } from './deps';
 /** Lo único que necesitamos de la respuesta de Express: poner las cookies. */
 type CookieResponse = { setHeader(name: 'Set-Cookie', value: string[]): unknown };
 
-/** Entrar, renovar y cerrar la sesión. Las tres responden 204 y dejan la sesión en cookies. */
+/**
+ * Entrar, renovar y cerrar la sesión de una persona (204, con la sesión en cookies), y el canje de
+ * la llave de un sistema por un JWT (POST /auth/token, en el cuerpo: los sistemas no usan cookies).
+ */
 @Controller('auth')
 export class AuthController {
   @Post('google')
@@ -46,6 +50,13 @@ export class AuthController {
       }
       throw error;
     }
+  }
+
+  @Post('token')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  async token(@Headers('x-api-key') apiKey: string | undefined): Promise<TokenResponse> {
+    return exchangeKey(apiKey, await getDeps());
   }
 
   @Post('logout')

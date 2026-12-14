@@ -49,13 +49,30 @@ export async function startUpload(
   return { questionnaire: toView(record), upload };
 }
 
+/**
+ * Una llave de API (`system`) solo ve lo que una persona ya aprobó: si se filtra, no enseña
+ * borradores ni respuestas sin revisar.
+ */
+const notApproved = () =>
+  new HttpError(
+    403,
+    'questionnaire-not-approved',
+    'Con una llave de API solo se ven y se exportan los cuestionarios aprobados',
+  );
+
+/**
+ * Una página de la lista. A una llave solo se le dan los aprobados de la página: puede recibir
+ * menos de 25 (o ninguno) con `nextCursor`, y sigue pidiendo hasta que sea null.
+ */
 export async function listQuestionnaires(
   user: Principal,
   cursor: string | undefined,
   deps: QuestionnairesDeps,
 ): Promise<QuestionnaireList> {
   const { items, nextCursor } = await deps.listQuestionnaires(user.companyId, cursor);
-  return { items: items.map(toView), nextCursor };
+  const visible =
+    user.role === 'system' ? items.filter((item) => item.status === 'APPROVED') : items;
+  return { items: visible.map(toView), nextCursor };
 }
 
 /** La cabecera y todas sus preguntas. Primero la cabecera, con la empresa de la sesión: es el 404. */
@@ -66,6 +83,7 @@ export async function getQuestionnaire(
 ): Promise<QuestionnaireDetail> {
   const record = await deps.getQuestionnaire({ companyId: user.companyId, questionnaireId });
   if (!record) throw notFound();
+  if (user.role === 'system' && record.status !== 'APPROVED') throw notApproved();
   const questions = await deps.getQuestions(questionnaireId);
   return { questionnaire: toView(record), questions: questions.map(toQuestionView) };
 }
@@ -114,6 +132,9 @@ export async function exportQuestionnaire(
   // Lecturas fuertes: el Excel tiene que llevar lo último que se guardó.
   const record = await deps.getQuestionnaire(ref, { consistent: true });
   if (!record) throw notFound();
+  // Un sistema (su llave) solo se lleva lo que una persona ya aprobó: el mismo 403 en cualquier
+  // otro estado, así un ERP que pregunta de vez en cuando entiende un solo código.
+  if (user.role === 'system' && record.status !== 'APPROVED') throw notApproved();
   if (record.status !== 'READY' && record.status !== 'APPROVED') {
     throw new HttpError(409, 'questionnaire-not-ready', 'El cuestionario todavía no está listo');
   }

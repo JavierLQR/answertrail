@@ -1,6 +1,6 @@
 import type { QuestionnaireDetail, QuestionView } from '@answertrail/contracts';
 
-import { ApiError } from '@/lib/api';
+import { errorText } from '@/lib/error-text';
 import { hasResult } from '@/lib/monotonic';
 
 /** El cuestionario tras guardar una pregunta revisada: la pregunta, y el contador sacado de ellas. */
@@ -32,16 +32,10 @@ const MESSAGES: Record<string, string> = {
   'invalid-body': 'La respuesta no puede quedar vacía ni pasar de 4.000 caracteres.',
 };
 
-/** El texto de un error de la API (o de la validación en el navegador), o `fallback`. */
-function messageFor(error: Error, fallback: string): string {
-  if (error.name === 'ZodError') return MESSAGES['invalid-body']!;
-  return (error instanceof ApiError && MESSAGES[error.code]) || fallback;
-}
-
 /** El texto para la persona de un error al corregir o aprobar. */
 export const reviewErrorMessage = (error: Error) =>
-  messageFor(error, 'No se pudo guardar. Inténtalo de nuevo.');
+  errorText(error, MESSAGES, 'No se pudo guardar. Inténtalo de nuevo.');
 
 /** El texto para la persona de un error al preparar el Excel. */
 export const exportErrorMessage = (error: Error) =>
-  messageFor(error, 'No se pudo preparar el Excel. Inténtalo de nuevo.');
+  errorText(error, MESSAGES, 'No se pudo preparar el Excel. Inténtalo de nuevo.');

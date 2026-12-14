@@ -63,6 +63,21 @@ describe('el bundle de la API de accounts', () => {
     expect(JSON.parse(response.body)).toMatchObject({ code: 'unauthorized' });
   });
 
+  it('las rutas del equipo y de las llaves existen y piden sesión: 401 sin cookie', async () => {
+    for (const [method, path] of [
+      ['GET', '/team'],
+      ['POST', '/team/invites'],
+      ['DELETE', '/team/invites/eva@acme.com'],
+      ['DELETE', '/team/users/u_2'],
+      ['GET', '/keys'],
+      ['POST', '/keys'],
+      ['DELETE', '/keys/k_01KCB8Z7V3M4N5P6Q7R8S9T0VW'],
+    ] as const) {
+      const response = await handler(event(method, path), context);
+      expect(response.statusCode, `${method} ${path}`).toBe(401);
+    }
+  });
+
   it('POST /auth/google con {}: 400 { code: "invalid-body" }', async () => {
     const response = await handler(event('POST', '/auth/google', {}), context);
     expect(response.statusCode).toBe(400);

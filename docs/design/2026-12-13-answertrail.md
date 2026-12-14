@@ -190,7 +190,7 @@ Terraform en el mismo LocalStack.
 | `accounts` | `POST /auth/google`, `POST /auth/refresh`, `POST /auth/token`, `POST /auth/logout`, `GET /me`, `GET /team`, `POST /team/invites`, `DELETE /team/invites/{email}`, `DELETE /team/users/{userId}`, `GET /keys`, `POST /keys`, `DELETE /keys/{keyId}` |
 | `documents` | `POST /documents/uploads`, `GET /documents`, `GET /documents/{id}`, `DELETE /documents/{id}` |
 | `questionnaires` | `POST /questionnaires/uploads`, `GET /questionnaires`, `GET /questionnaires/{id}`, `PATCH /questionnaires/{id}/questions/{questionId}`, `POST /questionnaires/{id}/approve`, `POST /questionnaires/{id}/export` |
-| `notifications` | `PUT`, `GET` y `DELETE /webhook`, `POST /webhook/secret`, `POST /realtime/auth` |
+| `notifications` | `PUT`, `GET` y `DELETE /webhook`, `POST /webhook/secret`, `GET /webhook/deliveries` *(paso 7)*, `POST /realtime/auth` |
 
 **Roles** *(mía)*:
 - `admin`: equipo, llaves, webhook y, desde la fase 3, el plan.
@@ -338,7 +338,9 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 - **Sistemas, con el rol `system`** (decidido con el usuario):
   - `POST /auth/token` con `x-api-key` devuelve en el body un JWT de 15 minutos con
     `role: "system"`, sin refresh. Se envía en `Authorization: Bearer`.
-  - Solo puede listar y ver cuestionarios y exportar los que están `APPROVED`.
+  - Solo puede listar y ver cuestionarios y exportar los que están `APPROVED` *(paso 7: la lista
+    se queda con los aprobados, y el detalle o la exportación de otro dan 403
+    `questionnaire-not-approved`)*.
   - No puede subir archivos, aprobar, ni tocar el equipo, las llaves o el webhook. Si se filtra la
     llave de un cliente, el daño se limita a leer cuestionarios aprobados.
 - **En desarrollo, un proxy** (decidido con el usuario, a raíz del revisor):
@@ -597,6 +599,20 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
   siga existiendo. El TTL borra los tokens caducados.
 - **Crear y revocar una llave escribe y borra dos ítems** (`KEY#` y `KEYHASH#`) en una transacción.
   El secreto se enseña una sola vez.
+- *(decidido en el paso 7)*:
+  - la ficha `EMAIL#` de una invitación no lleva `userId` y caduca con `expiresAt` (el TTL); al
+    aceptarla se reescribe sin `expiresAt`, así el TTL nunca borra la de una persona;
+  - una invitación caducada se puede repetir, también desde otra empresa; entrar con ella da 403
+    `invite-expired`;
+  - cancelar una invitación son dos borrados condicionados (la ficha `EMAIL#`, solo si sigue
+    siendo una invitación de esa empresa, y el `INVITE#`), no una transacción;
+  - en los contratos hay dos roles: `MemberRole` (`admin`, `member`) para las personas y `Role` (los
+    dos y `system`) para quien llama; el guard niega `system` salvo en las rutas con
+    `@AllowSystem()` (ADR 0010);
+  - equipo y llaves leen a quien llama de la tabla y exigen que siga siendo admin; quitar a alguien
+    lo comprueba en la misma transacción, y cada llave guarda quién la creó *(tras la revisión del
+    paso 7)*;
+  - aceptar una invitación exige que siga siendo la que se leyó (mismo rol y misma fecha).
 
 ### `documents` (acordado)
 
@@ -743,6 +759,15 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
   escribir ni hay carreras entre Lambdas.
 - **TTL de 30 días.**
 - **El `webhook-id` es el `eventId` del evento**, así el receptor ignora los repetidos.
+- *(decidido en el paso 7)*:
+  - la URL: https (en dev, también http), 300 caracteres como mucho, nunca `localhost` ni una IP
+    privada; los dominios de LocalStack (`*.localstack.cloud`) solo valen en dev;
+  - al enviar, cada dirección a la que resuelve el dominio se mira justo al conectar; sin seguir
+    redirecciones y con 5 s de límite;
+  - el cuerpo es `{ type, id, occurredAt, data }`; los reintentos esperan 30 s, 1 min, 2 min…
+    (como mucho 12 horas), 10 intentos, y después la DLQ (ADR 0011);
+  - `GET /webhook` devuelve `{ webhook: null }` si no hay; el secreto solo se ve al crearlo o
+    rotarlo.
 
 ### Fases 2 a 4
 

@@ -15,8 +15,21 @@ beforeAll(() => {
     DLQ_URL: 'http://127.0.0.1:1/000000000000/no-existe-dlq',
     PUSHER_PARAM: '/no/existe',
     JWT_PUBLIC_KEY_PARAM: '/no/existe',
+    TABLE_NAME: 'no-existe',
+    WEBHOOKS_PARAM_PREFIX: '/no/existe/',
     AWS_ENDPOINT_URL: 'http://127.0.0.1:1',
     AWS_REGION: 'us-east-1',
+  });
+});
+
+describe('el bundle de sender', () => {
+  it('carga y responde a un lote vacío sin fallos', async () => {
+    await expect(load('sender')({ Records: [] })).resolves.toEqual({ batchItemFailures: [] });
+  });
+
+  it('no lleva Nest dentro', () => {
+    const bundle = readFileSync(new URL('../dist/sender/index.js', import.meta.url), 'utf8');
+    expect(bundle).not.toContain('NestFactory');
   });
 });
 
@@ -63,6 +76,22 @@ function apiEvent(httpMethod: string, path: string, body: unknown) {
 }
 
 describe('el bundle de la API de notifications', () => {
+  it('las rutas del webhook existen y piden sesión: 401 sin cookie', async () => {
+    for (const [method, path] of [
+      ['GET', '/webhook'],
+      ['PUT', '/webhook'],
+      ['DELETE', '/webhook'],
+      ['POST', '/webhook/secret'],
+      ['GET', '/webhook/deliveries'],
+    ] as const) {
+      const response = (await load('api')(apiEvent(method, path, {}), {
+        awsRequestId: 'test',
+        getRemainingTimeInMillis: () => 10_000,
+      })) as { statusCode: number };
+      expect(response.statusCode, `${method} ${path}`).toBe(401);
+    }
+  });
+
   it('POST /realtime/auth sin cookie: 401 { code: "unauthorized" }', async () => {
     const response = (await load('api')(
       apiEvent('POST', '/realtime/auth', { socketId: '1.2', channelName: 'private-company-acme' }),

@@ -105,6 +105,26 @@ describe('la lógica de la API de questionnaires', () => {
     });
   });
 
+  it('una llave (system) solo ve los aprobados: el detalle de otro, 403; la lista, sin los demás', async () => {
+    const { deps, questionnaires } = fakeDeps();
+    const erp: Principal = { userId: 'key:k_1', companyId: 'acme', role: 'system' };
+    const draft = await startUpload(ana, { fileName: 'borrador.xlsx', size: 1 }, deps);
+    const done = await startUpload(ana, { fileName: 'aprobado.xlsx', size: 1 }, deps);
+    questionnaires.get(`acme/${done.questionnaire.id}`)!.status = 'APPROVED';
+
+    await expect(getQuestionnaire(erp, draft.questionnaire.id, deps)).rejects.toMatchObject({
+      status: 403,
+      code: 'questionnaire-not-approved',
+    });
+    await expect(getQuestionnaire(erp, done.questionnaire.id, deps)).resolves.toMatchObject({
+      questionnaire: { status: 'APPROVED' },
+    });
+    const list = await listQuestionnaires(erp, undefined, deps);
+    expect(list.items.map((item) => item.id)).toEqual([done.questionnaire.id]);
+    // Las personas siguen viendo los dos.
+    expect((await listQuestionnaires(ana, undefined, deps)).items).toHaveLength(2);
+  });
+
   it('cancelUpload: borra uno que sigue esperando su archivo; ya empezado, 409; de otra empresa, 404', async () => {
     const { deps, questionnaires } = fakeDeps();
     const waiting = await startUpload(ana, { fileName: 'a.xlsx', size: 1 }, deps);

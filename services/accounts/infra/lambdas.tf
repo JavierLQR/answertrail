@@ -36,6 +36,7 @@ module "api" {
         "dynamodb:GetItem",
         "dynamodb:PutItem",
         "dynamodb:DeleteItem",
+        "dynamodb:Query", # el equipo (A2) y las llaves (A4)
       ]
       resources = [aws_dynamodb_table.accounts.arn]
     },

@@ -1,12 +1,25 @@
 // Solo para tests: unas Deps de mentira con una "tabla" en memoria. El firmador devuelve
 // "signed:<userId>:<companyId>:<role>", el reloj marca siempre 1.000.000 y los tokens salen en orden
 // (t1, t2…), así los tests pueden comparar con valores fijos.
-import type { Deps, EmailRecord, RefreshRecord, UserRecord } from './types';
+import type {
+  Deps,
+  EmailRecord,
+  InviteRecord,
+  KeyRecord,
+  RefreshRecord,
+  UserRecord,
+} from './types';
 
 type FakeState = {
   emails: Map<string, EmailRecord>;
   /** Clave: `${companyId}#${userId}`. */
   users: Map<string, UserRecord>;
+  /** Clave: `${companyId}#${email}`. */
+  invites: Map<string, InviteRecord>;
+  /** Clave: `${companyId}#${keyId}`. */
+  keys: Map<string, KeyRecord>;
+  /** huella de la llave → de quién es. */
+  keyHashes: Map<string, { companyId: string; keyId: string }>;
   /** companyId → nombre de la empresa. */
   companies: Map<string, string>;
   /** hash del refresh token → su ficha. */
@@ -17,10 +30,15 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
   const state: FakeState = {
     emails: new Map(),
     users: new Map(),
+    invites: new Map(),
+    keys: new Map(),
+    keyHashes: new Map(),
     companies: new Map(),
     refresh: new Map(),
   };
   let tokens = 0;
+  let userIds = 100;
+  let keyIds = 0;
   const deps: Deps = {
     verifyGoogleToken: async () => {
       throw new Error('verifyGoogleToken no está configurado en este test');
@@ -32,6 +50,63 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
       const companyName = state.companies.get(companyId);
       return user && companyName ? { user, companyName } : undefined;
     },
+    listTeam: async (companyId) => ({
+      users: [...state.users.values()].filter((user) => user.companyId === companyId),
+      invites: [...state.invites.values()].filter((invite) => invite.companyId === companyId),
+    }),
+    createInvite: async (invite, now) => {
+      const taken = state.emails.get(invite.email);
+      if (taken && (taken.kind === 'user' || taken.expiresAt >= now)) return false;
+      state.invites.set(`${invite.companyId}#${invite.email}`, invite);
+      const { companyId, role, expiresAt } = invite;
+      state.emails.set(invite.email, { kind: 'invite', companyId, role, expiresAt });
+      return true;
+    },
+    acceptInvite: async ({ companyId, email, role, expiresAt }, name) => {
+      const record = state.emails.get(email);
+      const key = `${companyId}#${email}`;
+      // Como la transacción: la invitación tiene que seguir siendo la que se leyó.
+      const same =
+        record?.kind === 'invite' &&
+        record.companyId === companyId &&
+        record.role === role &&
+        record.expiresAt === expiresAt;
+      if (!state.invites.has(key) || !same) return undefined;
+      const user: UserRecord = { companyId, userId: `u_${++userIds}`, email, name, role };
+      state.invites.delete(key);
+      state.users.set(`${companyId}#${user.userId}`, user);
+      state.emails.set(email, { kind: 'user', companyId, userId: user.userId });
+      return user;
+    },
+    deleteInvite: async (companyId, email) => {
+      const record = state.emails.get(email);
+      if (record?.kind === 'invite' && record.companyId === companyId) state.emails.delete(email);
+      return state.invites.delete(`${companyId}#${email}`);
+    },
+    removeUser: async (companyId, userId, removedBy) => {
+      const user = state.users.get(`${companyId}#${userId}`);
+      if (!user) return 'not-found';
+      if (state.users.get(`${companyId}#${removedBy}`)?.role !== 'admin') return 'not-admin';
+      state.users.delete(`${companyId}#${userId}`);
+      state.emails.delete(user.email);
+      return 'removed';
+    },
+    listKeys: async (companyId) =>
+      [...state.keys.values()].filter((key) => key.companyId === companyId),
+    createKey: async (key) => {
+      const record = { ...key, keyId: `k_${++keyIds}` };
+      state.keys.set(`${key.companyId}#${record.keyId}`, record);
+      state.keyHashes.set(key.hash, { companyId: key.companyId, keyId: record.keyId });
+      return record;
+    },
+    deleteKey: async (companyId, keyId) => {
+      const key = state.keys.get(`${companyId}#${keyId}`);
+      if (!key) return false;
+      state.keys.delete(`${companyId}#${keyId}`);
+      state.keyHashes.delete(key.hash);
+      return true;
+    },
+    findKey: async (hash) => state.keyHashes.get(hash),
     saveRefresh: async (hash, record) => {
       state.refresh.set(hash, record);
     },
@@ -64,7 +139,7 @@ export const ana: UserRecord = {
 /** Unas Deps con Ana y su empresa ya guardadas. */
 export function fakeDepsWithAna(overrides: Partial<Deps> = {}) {
   const deps = fakeDeps(overrides);
-  deps.state.emails.set(ana.email, { companyId: ana.companyId, userId: ana.userId });
+  deps.state.emails.set(ana.email, { kind: 'user', companyId: ana.companyId, userId: ana.userId });
   deps.state.users.set(`${ana.companyId}#${ana.userId}`, ana);
   deps.state.companies.set(ana.companyId, 'Acme');
   return deps;

@@ -1,5 +1,5 @@
 import type { Principal } from '@answertrail/auth';
-import { CurrentUser } from '@answertrail/auth/nest';
+import { AllowSystem, CurrentUser } from '@answertrail/auth/nest';
 import {
   CreateQuestionnaireUploadBody,
   type ExportTicket,
@@ -39,7 +39,10 @@ import {
 import { getDeps } from './deps';
 import { JwtGuard } from './guard';
 
-/** Los cuestionarios de la empresa de quien llama: todas las rutas exigen sesión. */
+/**
+ * Los cuestionarios de la empresa de quien llama: todas las rutas exigen sesión. Una llave de API
+ * (`system`) solo lista, ve y exporta (los aprobados).
+ */
 @Controller('questionnaires')
 @UseGuards(JwtGuard)
 export class QuestionnairesController {
@@ -54,6 +57,7 @@ export class QuestionnairesController {
   }
 
   @Get()
+  @AllowSystem()
   async list(
     @CurrentUser() user: Principal,
     @Query(new ZodPipe(ListQuestionnairesQuery, 'invalid-query')) query: ListQuestionnairesQuery,
@@ -62,6 +66,7 @@ export class QuestionnairesController {
   }
 
   @Get(':id')
+  @AllowSystem()
   async get(
     @CurrentUser() user: Principal,
     @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
@@ -103,6 +108,7 @@ export class QuestionnairesController {
   /** Arma el Excel respondido, lo guarda en S3 y devuelve su URL de descarga. */
   @Post(':id/export')
   @HttpCode(200)
+  @AllowSystem()
   async export(
     @CurrentUser() user: Principal,
     @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,

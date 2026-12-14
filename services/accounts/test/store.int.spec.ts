@@ -5,6 +5,7 @@ import {
   CreateTableCommand,
   DeleteTableCommand,
   DynamoDBClient,
+  TransactionCanceledException,
   waitUntilTableExists,
 } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
@@ -26,6 +27,43 @@ const store = createAccountsStore(doc, tableName);
 
 // Caduca en 2033: el TTL de LocalStack no lo borra a mitad de la prueba.
 const record = { companyId: 'acme', userId: 'u_x', expiresAt: 2_000_000_000 };
+
+/** Un ítem tal cual está en la tabla. */
+const raw = async (PK: string, SK: string) =>
+  (await doc.send(new GetCommand({ TableName: tableName, Key: { PK, SK } }))).Item;
+
+/**
+ * Un cliente de DynamoDB que cancela la primera transacción con TransactionConflict (lo que hace
+ * DynamoDB cuando dos chocan a la vez) y deja pasar todo lo demás.
+ */
+function conflictOnce(): DynamoDBDocumentClient {
+  let failed = false;
+  return new Proxy(doc, {
+    get(target, property, receiver) {
+      if (property !== 'send') return Reflect.get(target, property, receiver);
+      return async (command: { constructor: { name: string } }) => {
+        if (!failed && command.constructor.name === 'TransactWriteCommand') {
+          failed = true;
+          throw new TransactionCanceledException({
+            message: 'Transaction cancelled',
+            $metadata: {},
+            CancellationReasons: [{ Code: 'TransactionConflict' }, { Code: 'None' }],
+          });
+        }
+        return target.send(command as never);
+      };
+    },
+  });
+}
+
+/** Una invitación vigente hasta 2033 a `email` en `companyId`. */
+const invitation = (companyId: string, email: string, role: 'admin' | 'member' = 'member') => ({
+  companyId,
+  email,
+  role,
+  invitedBy: 'u_1',
+  expiresAt: 2_000_000_000,
+});
 
 beforeAll(async () => {
   await client.send(
@@ -58,7 +96,11 @@ describe('el almacén de accounts', () => {
       adminName: 'Ana',
     });
     expect(userId).toMatch(/^u_[0-9A-HJKMNP-TV-Z]{26}$/);
-    await expect(store.getEmail('ana@acme.com')).resolves.toEqual({ companyId: 'acme', userId });
+    await expect(store.getEmail('ana@acme.com')).resolves.toEqual({
+      kind: 'user',
+      companyId: 'acme',
+      userId,
+    });
     await expect(store.getUserWithCompany('acme', userId)).resolves.toEqual({
       user: { companyId: 'acme', userId, email: 'ana@acme.com', name: 'Ana', role: 'admin' },
       companyName: 'Acme',
@@ -100,8 +142,6 @@ describe('el almacén de accounts', () => {
       adminName: 'Dora',
     });
     await store.saveRefresh('shape', record);
-    const raw = async (PK: string, SK: string) =>
-      (await doc.send(new GetCommand({ TableName: tableName, Key: { PK, SK } }))).Item;
     expect(await raw('COMPANY#delta', 'PROFILE')).toEqual({
       PK: 'COMPANY#delta',
       SK: 'PROFILE',
@@ -131,6 +171,217 @@ describe('el almacén de accounts', () => {
       type: 'refresh',
       ...record,
     });
+  });
+
+  it('invitar: INVITE# y la ficha EMAIL# de invitado con su TTL; el email de alguien, false', async () => {
+    const eva = invitation('acme', 'eva@acme.com');
+    await expect(store.createInvite(eva, 1_900_000_000)).resolves.toBe(true);
+    expect(await raw('COMPANY#acme', 'INVITE#eva@acme.com')).toEqual({
+      PK: 'COMPANY#acme',
+      SK: 'INVITE#eva@acme.com',
+      type: 'invite',
+      role: 'member',
+      invitedBy: 'u_1',
+      expiresAt: 2_000_000_000,
+    });
+    await expect(store.getEmail('eva@acme.com')).resolves.toEqual({
+      kind: 'invite',
+      companyId: 'acme',
+      role: 'member',
+      expiresAt: 2_000_000_000,
+    });
+    // Vigente: ni otra empresa ni la misma la pueden repetir; tampoco el email de una persona.
+    await expect(store.createInvite({ ...eva, companyId: 'gamma' }, 1_900_000_000)).resolves.toBe(
+      false,
+    );
+    await expect(store.createInvite({ ...eva, role: 'admin' }, 1_900_000_000)).resolves.toBe(false);
+    await expect(
+      store.createInvite(invitation('acme', 'ana@acme.com'), 1_900_000_000),
+    ).resolves.toBe(false);
+    const team = await store.listTeam('acme');
+    expect(team.invites).toEqual([eva]);
+    expect(team.users.map((user) => user.email)).toEqual(['ana@acme.com']);
+  });
+
+  it('una invitación caducada se puede repetir, también desde otra empresa', async () => {
+    const old = { ...invitation('acme', 'old@acme.com'), expiresAt: 1_000 };
+    await expect(store.createInvite(old, 0)).resolves.toBe(true);
+    await expect(store.createInvite(invitation('gamma', 'old@acme.com'), 2_000)).resolves.toBe(
+      true,
+    );
+    await expect(store.getEmail('old@acme.com')).resolves.toMatchObject({ companyId: 'gamma' });
+  });
+
+  it('aceptar: borra INVITE#, crea el USER# y la ficha EMAIL# pasa a usuario, sin TTL', async () => {
+    const zoe = invitation('zeta', 'zoe@zeta.com', 'admin');
+    await store.createInvite(zoe, 0);
+    const user = await store.acceptInvite(zoe, 'Zoe');
+    expect(user).toEqual({
+      companyId: 'zeta',
+      userId: expect.stringMatching(/^u_[0-9A-HJKMNP-TV-Z]{26}$/),
+      email: 'zoe@zeta.com',
+      name: 'Zoe',
+      role: 'admin',
+    });
+    expect(await raw('COMPANY#zeta', 'INVITE#zoe@zeta.com')).toBeUndefined();
+    // Sin expiresAt: el TTL nunca borrará la ficha de una persona.
+    expect(await raw('EMAIL#zoe@zeta.com', 'EMAIL')).toEqual({
+      PK: 'EMAIL#zoe@zeta.com',
+      SK: 'EMAIL',
+      type: 'email',
+      companyId: 'zeta',
+      userId: user?.userId,
+      role: 'admin',
+    });
+    // Otra pestaña que acepta a la vez ya no la encuentra.
+    await expect(store.acceptInvite(zoe, 'Zoe')).resolves.toBeUndefined();
+  });
+
+  it('cancelar: borra INVITE# y su ficha; si el email ya es de otra empresa, solo el INVITE#', async () => {
+    await store.createInvite(invitation('acme', 'leo@acme.com'), 0);
+    await expect(store.deleteInvite('acme', 'leo@acme.com')).resolves.toBe(true);
+    expect(await raw('COMPANY#acme', 'INVITE#leo@acme.com')).toBeUndefined();
+    expect(await raw('EMAIL#leo@acme.com', 'EMAIL')).toBeUndefined();
+    await expect(store.deleteInvite('acme', 'leo@acme.com')).resolves.toBe(false);
+
+    // old@acme.com: Acme la invitó, caducó, y ahora es una invitación de Gamma.
+    await expect(store.deleteInvite('acme', 'old@acme.com')).resolves.toBe(true);
+    expect(await raw('COMPANY#acme', 'INVITE#old@acme.com')).toBeUndefined();
+    await expect(store.getEmail('old@acme.com')).resolves.toMatchObject({ companyId: 'gamma' });
+  });
+
+  it('quitar a alguien: borra su USER# y su ficha EMAIL#; repetido o desde otra empresa, false', async () => {
+    const { userId: admin } = await store.createCompany({
+      companyId: 'omega',
+      companyName: 'Omega',
+      adminEmail: 'olga@omega.com',
+      adminName: 'Olga',
+    });
+    const oli = invitation('omega', 'oli@omega.com');
+    await store.createInvite(oli, 0);
+    const user = await store.acceptInvite(oli, 'Oli');
+    const userId = user?.userId ?? '';
+    await expect(store.removeUser('acme', userId, admin)).resolves.toBe('not-found');
+    await expect(store.removeUser('omega', userId, admin)).resolves.toBe('removed');
+    expect(await raw('COMPANY#omega', `USER#${userId}`)).toBeUndefined();
+    expect(await raw('EMAIL#oli@omega.com', 'EMAIL')).toBeUndefined();
+    await expect(store.removeUser('omega', userId, admin)).resolves.toBe('not-found');
+  });
+
+  it('una llave: KEY# y KEYHASH# se escriben juntas, y se lista solo en su empresa', async () => {
+    const key = await store.createKey({
+      companyId: 'acme',
+      name: 'ERP',
+      prefix: 'at_ab12…',
+      hash: 'hash-erp',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: 'Ana',
+    });
+    expect(key.keyId).toMatch(/^k_[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(await raw('COMPANY#acme', `KEY#${key.keyId}`)).toEqual({
+      PK: 'COMPANY#acme',
+      SK: `KEY#${key.keyId}`,
+      type: 'key',
+      name: 'ERP',
+      prefix: 'at_ab12…',
+      hash: 'hash-erp',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: 'Ana',
+    });
+    expect(await raw('KEYHASH#hash-erp', 'KEY')).toEqual({
+      PK: 'KEYHASH#hash-erp',
+      SK: 'KEY',
+      type: 'keyhash',
+      companyId: 'acme',
+      keyId: key.keyId,
+    });
+    await expect(store.findKey('hash-erp')).resolves.toEqual({
+      companyId: 'acme',
+      keyId: key.keyId,
+    });
+    await expect(store.listKeys('acme')).resolves.toEqual([key]);
+    await expect(store.listKeys('gamma')).resolves.toEqual([]);
+    // Las llaves no salen en el equipo, aunque compartan partición.
+    expect((await store.listTeam('acme')).users.map((user) => user.email)).toEqual([
+      'ana@acme.com',
+    ]);
+  });
+
+  it('borrar una llave quita las dos fichas; desde otra empresa, false y sigue', async () => {
+    const key = await store.createKey({
+      companyId: 'acme',
+      name: 'Compras',
+      prefix: 'at_cd34…',
+      hash: 'hash-compras',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: null,
+    });
+    await expect(store.deleteKey('gamma', key.keyId)).resolves.toBe(false);
+    await expect(store.findKey('hash-compras')).resolves.toBeDefined();
+    await expect(store.deleteKey('acme', key.keyId)).resolves.toBe(true);
+    expect(await raw('COMPANY#acme', `KEY#${key.keyId}`)).toBeUndefined();
+    await expect(store.findKey('hash-compras')).resolves.toBeUndefined();
+    await expect(store.deleteKey('acme', key.keyId)).resolves.toBe(false);
+  });
+
+  it('aceptar: si la invitación cambió entre leerla y aceptarla (rol o fecha), no se acepta', async () => {
+    const pia = invitation('kappa', 'pia@kappa.com', 'member');
+    await store.createInvite(pia, 0);
+    await expect(store.acceptInvite({ ...pia, role: 'admin' }, 'Pía')).resolves.toBeUndefined();
+    await expect(
+      store.acceptInvite({ ...pia, expiresAt: pia.expiresAt + 1 }, 'Pía'),
+    ).resolves.toBeUndefined();
+    expect(await raw('COMPANY#kappa', 'INVITE#pia@kappa.com')).toBeDefined();
+    await expect(store.acceptInvite(pia, 'Pía')).resolves.toMatchObject({ role: 'member' });
+  });
+
+  it('quitar exige que quien quita siga siendo admin: dos admins a la vez, queda uno', async () => {
+    const { userId: first } = await store.createCompany({
+      companyId: 'lambda',
+      companyName: 'Lambda',
+      adminEmail: 'lia@lambda.com',
+      adminName: 'Lía',
+    });
+    const leo = invitation('lambda', 'leo@lambda.com', 'admin');
+    await store.createInvite(leo, 0);
+    const second = (await store.acceptInvite(leo, 'Leo'))?.userId ?? '';
+    // Un member no quita a nadie.
+    const mia = invitation('lambda', 'mia@lambda.com', 'member');
+    await store.createInvite(mia, 0);
+    const member = (await store.acceptInvite(mia, 'Mía'))?.userId ?? '';
+    await expect(store.removeUser('lambda', second, member)).resolves.toBe('not-admin');
+
+    const outcomes = await Promise.all([
+      store.removeUser('lambda', second, first),
+      store.removeUser('lambda', first, second),
+    ]);
+    expect(outcomes.filter((outcome) => outcome === 'removed')).toHaveLength(1);
+    const team = await store.listTeam('lambda');
+    expect(team.users.filter((user) => user.role === 'admin')).toHaveLength(1);
+  });
+
+  it('un choque con otra transacción (TransactionConflict) se reintenta en vez de fallar', async () => {
+    const flaky = () => createAccountsStore(conflictOnce(), tableName);
+    const { userId: admin } = await store.createCompany({
+      companyId: 'mu',
+      companyName: 'Mu',
+      adminEmail: 'max@mu.com',
+      adminName: 'Max',
+    });
+    const cris = invitation('mu', 'cris@mu.com');
+    await expect(flaky().createInvite(cris, 0)).resolves.toBe(true);
+    const user = await flaky().acceptInvite(cris, 'Cris');
+    expect(user).toMatchObject({ email: 'cris@mu.com' });
+    await expect(flaky().removeUser('mu', user?.userId ?? '', admin)).resolves.toBe('removed');
+    const key = await flaky().createKey({
+      companyId: 'mu',
+      name: 'ERP',
+      prefix: 'at_mu12…',
+      hash: 'hash-mu',
+      createdAt: '2026-12-13T10:00:00.000Z',
+      createdBy: 'Max',
+    });
+    await expect(flaky().deleteKey('mu', key.keyId)).resolves.toBe(true);
   });
 
   it('deleteRefresh se puede repetir', async () => {

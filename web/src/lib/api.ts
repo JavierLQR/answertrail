@@ -25,7 +25,7 @@ export class UnauthorizedError extends ApiError {
 }
 
 type Options<T> = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   schema?: z.ZodType<T>;
 };
