@@ -2,10 +2,15 @@ import type { Principal } from '@answertrail/auth';
 import { CurrentUser } from '@answertrail/auth/nest';
 import {
   CreateQuestionnaireUploadBody,
+  type ExportTicket,
   ListQuestionnairesQuery,
+  QuestionId,
+  type QuestionView,
+  ReviewQuestionBody,
   type QuestionnaireDetail,
   QuestionnaireId,
   type QuestionnaireList,
+  type QuestionnaireView,
   type QuestionnaireUploadTicket,
 } from '@answertrail/contracts';
 import { ZodPipe } from '@answertrail/lambda/nest';
@@ -16,15 +21,19 @@ import {
   Get,
   HttpCode,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 
 import {
+  approveQuestionnaire,
   cancelUpload,
+  exportQuestionnaire,
   getQuestionnaire,
   listQuestionnaires,
+  reviewQuestion,
   startUpload,
 } from '../domain/questionnaires';
 import { getDeps } from './deps';
@@ -68,5 +77,36 @@ export class QuestionnairesController {
     @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
   ): Promise<void> {
     await cancelUpload(user, id, await getDeps());
+  }
+
+  /** Una persona corrige o acepta la respuesta de una pregunta. */
+  @Patch(':id/questions/:questionId')
+  async review(
+    @CurrentUser() user: Principal,
+    @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
+    @Param('questionId', new ZodPipe(QuestionId, 'invalid-id')) questionId: string,
+    @Body(new ZodPipe(ReviewQuestionBody)) body: ReviewQuestionBody,
+  ): Promise<QuestionView> {
+    return reviewQuestion(user, id, questionId, body, await getDeps());
+  }
+
+  /** Aprueba el cuestionario: sale QuestionnaireApproved (y, en el paso 7, el webhook). */
+  @Post(':id/approve')
+  @HttpCode(200)
+  async approve(
+    @CurrentUser() user: Principal,
+    @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
+  ): Promise<QuestionnaireView> {
+    return approveQuestionnaire(user, id, await getDeps());
+  }
+
+  /** Arma el Excel respondido, lo guarda en S3 y devuelve su URL de descarga. */
+  @Post(':id/export')
+  @HttpCode(200)
+  async export(
+    @CurrentUser() user: Principal,
+    @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
+  ): Promise<ExportTicket> {
+    return exportQuestionnaire(user, id, await getDeps());
   }
 }

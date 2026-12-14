@@ -1,6 +1,7 @@
-// Los archivos de questionnaires en S3: el permiso de subida y leer el original.
-import { presignPost } from '@answertrail/lambda/s3';
-import { GetObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+// Los archivos de questionnaires en S3: el permiso de subida, leer el original, y guardar y dar a
+// descargar el Excel exportado.
+import { presignGet, presignPost } from '@answertrail/lambda/s3';
+import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 
 import type { QuestionnaireFiles, QuestionnaireFormat } from '../domain/types';
 
@@ -25,5 +26,18 @@ export function createQuestionnaireFiles(options: {
       if (!Body) throw new Error(`S3 devolvió ${key} sin contenido`);
       return Body.transformToByteArray();
     },
+
+    async writeExport(key, bytes) {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: bytes,
+          ContentType: CONTENT_TYPES.xlsx,
+        }),
+      );
+    },
+
+    presignDownload: (key, fileName) => presignGet(presignS3, { bucket, key, fileName }),
   };
 }

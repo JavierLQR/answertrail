@@ -95,6 +95,7 @@ module "live" {
           "QuestionnaireReceived",
           "QuestionnaireParsed",
           "QuestionnaireReady",
+          "QuestionnaireApproved",
           "QuestionnaireFailed",
         ]
       },

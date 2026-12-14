@@ -1,24 +1,21 @@
 'use client';
 
-import type { QuestionView } from '@answertrail/contracts';
 import Link from 'next/link';
 
 import { ListSkeleton } from '@/components/list-skeleton';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ApiError } from '@/lib/api';
-import { formatTime } from '@/lib/format';
 
+import {
+  useApproveQuestionnaire,
+  useExportQuestionnaire,
+} from '../mutations/use-questionnaire-actions';
 import { useQuestionnaire } from '../queries/use-questionnaires';
-import { QuestionnaireStatus, QuestionStatus } from './questionnaire-status';
+import { exportErrorMessage, reviewErrorMessage } from '../services/review';
+import { QuestionRow } from './question-row';
+import { QuestionnaireStatus } from './questionnaire-status';
 
 /**
  * Un cuestionario: su estado y avance, y cada pregunta con su respuesta, sus citas (documento y
@@ -27,6 +24,8 @@ import { QuestionnaireStatus, QuestionStatus } from './questionnaire-status';
  */
 export function QuestionnairePage({ id }: { id: string }) {
   const query = useQuestionnaire(id);
+  const approve = useApproveQuestionnaire(id);
+  const download = useExportQuestionnaire(id);
 
   const back = (
     <Link href="/questionnaires" className="text-sm text-muted-foreground hover:text-foreground">
@@ -59,10 +58,44 @@ export function QuestionnairePage({ id }: { id: string }) {
           <h1 className="text-2xl font-semibold">{questionnaire.fileName}</h1>
           <QuestionnaireStatus questionnaire={questionnaire} />
         </div>
-        <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
-          Actualizar
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => query.refetch()} disabled={query.isFetching}>
+            Actualizar
+          </Button>
+          {(questionnaire.status === 'READY' || questionnaire.status === 'APPROVED') && (
+            <Button
+              variant="outline"
+              onClick={() => download.mutate()}
+              disabled={download.isPending}
+            >
+              {download.isPending ? 'Preparando…' : 'Descargar Excel'}
+            </Button>
+          )}
+          {questionnaire.status === 'READY' && (
+            <Button
+              onClick={() => approve.mutate()}
+              disabled={approve.isPending || questionnaire.toReview > 0}
+            >
+              Aprobar
+            </Button>
+          )}
+        </div>
       </div>
+      {questionnaire.status === 'READY' && questionnaire.toReview > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Para aprobar, revisa antes las {questionnaire.toReview} que quedan por revisar.
+        </p>
+      )}
+      {approve.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {reviewErrorMessage(approve.error)}
+        </p>
+      )}
+      {download.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {exportErrorMessage(download.error)}
+        </p>
+      )}
       {questionnaire.status === 'ANSWERING' && (
         <Progress value={(questionnaire.done / questionnaire.total) * 100} />
       )}
@@ -85,43 +118,15 @@ export function QuestionnairePage({ id }: { id: string }) {
           </TableHeader>
           <TableBody>
             {questions.map((question) => (
-              <TableRow key={question.id}>
-                <TableCell className="align-top text-muted-foreground">
-                  {Number(question.id)}
-                </TableCell>
-                <TableCell className="align-top whitespace-normal">{question.text}</TableCell>
-                <TableCell className="align-top">
-                  <QuestionStatus status={question.status} />
-                </TableCell>
-                <TableCell className="align-top whitespace-normal">
-                  <Answer question={question} />
-                </TableCell>
-              </TableRow>
+              <QuestionRow
+                key={question.id}
+                questionnaireId={id}
+                question={question}
+                editable={questionnaire.status === 'ANSWERING' || questionnaire.status === 'READY'}
+              />
             ))}
           </TableBody>
         </Table>
-      )}
-    </div>
-  );
-}
-
-/** La respuesta, de dónde sale ("politica.pdf · pág. 3") y, si hay que revisarla, por qué. */
-function Answer({ question }: { question: QuestionView }) {
-  return (
-    <div className="flex flex-col gap-1">
-      {question.answer && <p>{question.answer}</p>}
-      {question.citations.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {question.citations
-            .map((citation) => `${citation.documentName} · pág. ${citation.page}`)
-            .join(' — ')}
-        </p>
-      )}
-      {question.reason && <p className="text-xs text-muted-foreground">{question.reason}</p>}
-      {question.status === 'WAITING' && question.nextAttemptAt && (
-        <p className="text-xs text-muted-foreground">
-          Se vuelve a intentar a las {formatTime(question.nextAttemptAt)}
-        </p>
       )}
     </div>
   );

@@ -26,6 +26,8 @@ const document = {
   pages: 3,
   failureReason: null,
   createdAt: '2026-12-13T12:00:00.000Z',
+  approvedBy: null,
+  approvedAt: null,
 };
 const header: QuestionnaireView = {
   id: QNR,
@@ -38,6 +40,8 @@ const header: QuestionnaireView = {
   toReview: 0,
   failureReason: null,
   createdAt: '2026-12-13T12:00:00.000Z',
+  approvedBy: null,
+  approvedAt: null,
 };
 const question = (id: string) => ({
   id,
@@ -48,6 +52,8 @@ const question = (id: string) => ({
   citations: [],
   reason: null,
   nextAttemptAt: null,
+  reviewedBy: null,
+  reviewedAt: null,
 });
 const pages = <T>(items: T[]) => ({
   pages: [{ items, nextCursor: null }],

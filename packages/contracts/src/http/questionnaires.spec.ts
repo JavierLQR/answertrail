@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { QuestionAnswered, QuestionReceived } from '../events';
+import { QuestionAnswered, QuestionnaireApproved, QuestionReceived } from '../events';
 import {
   CreateQuestionnaireUploadBody,
+  ExportTicket,
   MAX_QUESTIONNAIRE_BYTES,
   QuestionId,
   QuestionnaireId,
+  ReviewQuestionBody,
 } from './questionnaires';
 
 const ULID = '01KCB8Z7V3M4N5P6Q7R8S9T0VW';
@@ -56,5 +58,36 @@ describe('los contratos de cuestionarios', () => {
     const base = { questionnaireId: 'q_01KCB8Z7V3M4N5P6Q7R8S9T0VW', questionId: '0001' };
     expect(QuestionReceived.safeParse({ ...base, text: 'a'.repeat(2000) }).success).toBe(true);
     expect(QuestionReceived.safeParse({ ...base, text: 'a'.repeat(2001) }).success).toBe(false);
+  });
+
+  it('ReviewQuestionBody: la respuesta de una persona, de 1 a 4.000 caracteres sin espacios de sobra', () => {
+    expect(ReviewQuestionBody.parse({ answer: '  Sí, con AES-256.  ', basedOn: null })).toEqual({
+      answer: 'Sí, con AES-256.',
+      basedOn: null,
+    });
+    expect(ReviewQuestionBody.safeParse({ answer: '   ', basedOn: null }).success).toBe(false);
+    expect(ReviewQuestionBody.safeParse({ answer: 'a'.repeat(4001), basedOn: null }).success).toBe(
+      false,
+    );
+    // La versión en la que se basa es obligatoria: sin ella no se sabría si alguien la cambió.
+    expect(ReviewQuestionBody.safeParse({ answer: 'Sí' }).success).toBe(false);
+    expect(
+      ReviewQuestionBody.safeParse({ answer: 'Sí', basedOn: '2026-12-13T12:00:00.000Z' }).success,
+    ).toBe(true);
+  });
+
+  it('ExportTicket: la URL de descarga y hasta cuándo vale', () => {
+    expect(
+      ExportTicket.safeParse({ url: 'https://s3.test/x', expiresAt: '2026-12-13T12:15:00.000Z' })
+        .success,
+    ).toBe(true);
+    expect(ExportTicket.safeParse({ url: 'no es una url', expiresAt: 'mañana' }).success).toBe(
+      false,
+    );
+  });
+
+  it('QuestionnaireApproved: el cuestionario aprobado', () => {
+    expect(QuestionnaireApproved.safeParse({ questionnaireId: `q_${ULID}` }).success).toBe(true);
+    expect(QuestionnaireApproved.safeParse({ questionnaireId: 'q_1' }).success).toBe(false);
   });
 });

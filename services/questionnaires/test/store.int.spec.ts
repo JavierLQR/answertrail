@@ -14,7 +14,7 @@ import {
   ListObjectsV2Command,
   S3Client,
 } from '@aws-sdk/client-s3';
-import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -201,6 +201,125 @@ describe('el almacén de questionnaires', () => {
     await expect(store.getQuestionnaire(ref(parsing))).resolves.toMatchObject({
       status: 'PARSING',
     });
+  });
+
+  it('dos personas corrigen a la vez la misma por revisar: una gana, y toReview baja una sola vez', async () => {
+    const questionnaire = await answering(1);
+    await store.recordAnswer(ref(questionnaire), '0001', answered('TO_REVIEW'));
+
+    const outcomes = await Promise.all([
+      store.reviewQuestion(
+        ref(questionnaire),
+        '0001',
+        'Sí',
+        null,
+        'u_ana',
+        '2026-12-13T12:00:00.000Z',
+      ),
+      store.reviewQuestion(
+        ref(questionnaire),
+        '0001',
+        'No',
+        null,
+        'u_beto',
+        '2026-12-13T12:00:01.000Z',
+      ),
+    ]);
+
+    expect(outcomes.map((o) => o.outcome).sort()).toEqual(['changed', 'reviewed']);
+    await expect(store.getQuestionnaire(ref(questionnaire))).resolves.toMatchObject({
+      toReview: 0,
+    });
+    const [question] = await store.getQuestions(questionnaire.questionnaireId);
+    expect(question).toMatchObject({ status: 'REVIEWED' });
+    expect(question?.reason).toBeUndefined();
+  });
+
+  it('corregir sobre una versión vieja (alguien la corrigió después): changed, y su respuesta se queda', async () => {
+    const questionnaire = await answering(1);
+    await store.recordAnswer(ref(questionnaire), '0001', answered('TO_REVIEW'));
+    const first = await store.reviewQuestion(
+      ref(questionnaire),
+      '0001',
+      'Sí, MFA obligatorio.',
+      null,
+      'u_ana',
+      '2026-12-13T12:00:00.000Z',
+    );
+    expect(first.outcome).toBe('reviewed');
+
+    await expect(
+      store.reviewQuestion(
+        ref(questionnaire),
+        '0001',
+        'Borrador',
+        null,
+        'u_beto',
+        '2026-12-13T12:05:00.000Z',
+      ),
+    ).resolves.toEqual({ outcome: 'changed' });
+    await expect(
+      store.reviewQuestion(
+        ref(questionnaire),
+        '0001',
+        'Sí, siempre.',
+        '2026-12-13T12:00:00.000Z',
+        'u_beto',
+        '2026-12-13T12:06:00.000Z',
+      ),
+    ).resolves.toMatchObject({ outcome: 'reviewed' });
+    const [question] = await store.getQuestions(questionnaire.questionnaireId);
+    expect(question).toMatchObject({ answer: 'Sí, siempre.', reviewedBy: 'u_beto' });
+  });
+
+  it('corregir: la de otra empresa no se toca, y en uno aprobado tampoco', async () => {
+    const questionnaire = await answering(1);
+    await store.recordAnswer(ref(questionnaire), '0001', answered('TO_REVIEW'));
+    const at = '2026-12-13T12:00:00.000Z';
+
+    await expect(
+      store.reviewQuestion(
+        { ...ref(questionnaire), companyId: 'beta' },
+        '0001',
+        'x',
+        null,
+        'u',
+        at,
+      ),
+    ).resolves.toEqual({ outcome: 'not-found' });
+    await doc.send(
+      new UpdateCommand({
+        TableName: name,
+        Key: { PK: 'COMPANY#acme', SK: `QNR#${questionnaire.questionnaireId}` },
+        UpdateExpression: 'SET #s = :s',
+        ExpressionAttributeNames: { '#s': 'status' },
+        ExpressionAttributeValues: { ':s': 'APPROVED' },
+      }),
+    );
+    await expect(
+      store.reviewQuestion(ref(questionnaire), '0001', 'x', null, 'u', at),
+    ).resolves.toEqual({
+      outcome: 'approved',
+    });
+    const [question] = await store.getQuestions(questionnaire.questionnaireId);
+    expect(question).toMatchObject({ status: 'TO_REVIEW' });
+  });
+
+  it('aprobar: solo desde READY sin nada por revisar, y una sola vez', async () => {
+    const pending = await answering(1);
+    await store.recordAnswer(ref(pending), '0001', answered('TO_REVIEW'));
+    await store.markReadyIfDone(ref(pending));
+    const at = '2026-12-13T12:00:00.000Z';
+
+    await expect(store.approveQuestionnaire(ref(pending), 'u_ana', at)).resolves.toBeUndefined();
+
+    await store.reviewQuestion(ref(pending), '0001', 'Sí', null, 'u_ana', at);
+    await expect(store.approveQuestionnaire(ref(pending), 'u_ana', at)).resolves.toMatchObject({
+      status: 'APPROVED',
+      approvedBy: 'u_ana',
+      approvedAt: at,
+    });
+    await expect(store.approveQuestionnaire(ref(pending), 'u_beto', at)).resolves.toBeUndefined();
   });
 
   it('reclamar, empezar y fallar: cada paso solo desde su estado', async () => {

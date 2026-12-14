@@ -7,10 +7,13 @@
 //   npm run test:int -- questionnaires        (ver scripts/test-int.sh)
 import { createAccessTokenSigner, type Principal } from '@answertrail/auth';
 import {
+  ExportTicket,
   QuestionnaireDetail,
   QuestionnaireList,
   type QuestionnaireStatus,
   QuestionnaireUploadTicket,
+  QuestionnaireView,
+  QuestionView,
 } from '@answertrail/contracts';
 import {
   DeleteRuleCommand,
@@ -27,6 +30,7 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
+import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { csvWith, xlsxWith } from '../src/domain/test-files';
@@ -214,6 +218,88 @@ describe('questionnaires desplegado, de punta a punta', () => {
     expect(done!.detail.data).toEqual({ questionnaireId: id, answered: 0, toReview: 3 });
   }, 60_000);
 
+  it('corregir las tres por revisar: REVIEWED con la respuesta y quién, y toReview baja a 0', async () => {
+    const id = ready.questionnaire.id;
+    for (const [questionId, answer] of [
+      ['0001', 'Sí, con MFA en todas las cuentas.'],
+      ['0002', 'Sí, diarias, con 30 días de retención.'],
+      ['0003', 'Sí, AES-256 en reposo.'],
+    ] as const) {
+      const response = await call(ana, 'PATCH', `/questionnaires/${id}/questions/${questionId}`, {
+        answer,
+        basedOn: null, // nadie la había revisado
+      });
+      expect(response.status).toBe(200);
+      expect(QuestionView.parse(await response.json())).toMatchObject({
+        id: questionId,
+        status: 'REVIEWED',
+        answer,
+        reviewedBy: ana.userId,
+      });
+    }
+    const detail = await getQuestionnaire(ana, id);
+    expect(detail.questionnaire).toMatchObject({ status: 'READY', toReview: 0 });
+  });
+
+  it('aprobar: APPROVED, y sale QuestionnaireApproved con quien lo aprobó', async () => {
+    const id = ready.questionnaire.id;
+
+    const response = await call(ana, 'POST', `/questionnaires/${id}/approve`);
+
+    expect(response.status).toBe(200);
+    expect(QuestionnaireView.parse(await response.json())).toMatchObject({
+      status: 'APPROVED',
+      approvedBy: ana.userId,
+    });
+    const [approved] = await eventsOf('QuestionnaireApproved', id);
+    expect(approved!.detail).toMatchObject({ actorId: ana.userId, data: { questionnaireId: id } });
+    // Aprobado, ya no se corrige.
+    const late = await call(ana, 'PATCH', `/questionnaires/${id}/questions/0001`, {
+      answer: 'x',
+      basedOn: null,
+    });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ code: 'questionnaire-approved' });
+  }, 60_000);
+
+  it('exportar: un Excel con Respuesta, Evidencia y Estado en la fila de cada pregunta', async () => {
+    const response = await call(ana, 'POST', `/questionnaires/${ready.questionnaire.id}/export`);
+    expect(response.status).toBe(200);
+    const { url } = ExportTicket.parse(await response.json());
+
+    const download = await fetch(url);
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-disposition')).toContain('seguridad-respondido.xlsx');
+    const workbook = new ExcelJS.Workbook();
+    type XlsxInput = Parameters<typeof workbook.xlsx.load>[0];
+    await workbook.xlsx.load(Buffer.from(await download.arrayBuffer()) as unknown as XlsxInput);
+    const row = (n: number) => (workbook.worksheets[0]!.getRow(n).values as unknown[]).slice(1);
+    expect(row(1)).toEqual(['Pregunta', 'Respuesta', 'Evidencia', 'Estado']);
+    expect(row(2)).toEqual(['¿Usáis MFA?', 'Sí, con MFA en todas las cuentas.', '', 'Revisada']);
+  });
+
+  it('otra empresa no corrige, ni aprueba, ni exporta: 404 en todo', async () => {
+    const id = ready.questionnaire.id;
+    for (const [method, path, body] of [
+      ['PATCH', `/questionnaires/${id}/questions/0001`, { answer: 'x', basedOn: null }],
+      ['POST', `/questionnaires/${id}/approve`, undefined],
+      ['POST', `/questionnaires/${id}/export`, undefined],
+    ] as const) {
+      expect((await call(beto, method, path, body)).status).toBe(404);
+    }
+  });
+
+  it('una respuesta vacía: 400 invalid-body', async () => {
+    const response = await call(
+      ana,
+      'PATCH',
+      `/questionnaires/${ready.questionnaire.id}/questions/0001`,
+      { answer: '   ', basedOn: null },
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: 'invalid-body' });
+  });
+
   it('un CSV de Excel en español (con ";"): sus preguntas, en la columna "Pregunta"', async () => {
     const file = csvWith(['Nº;Pregunta', '1;¿Tenéis ISO 27001?', '2;¿Auditáis los accesos?']);
     const questionnaire = await uploadQuestionnaire(ana, 'clientes.csv', file);
@@ -223,6 +309,10 @@ describe('questionnaires desplegado, de punta a punta', () => {
       '¿Tenéis ISO 27001?',
       '¿Auditáis los accesos?',
     ]);
+    // Con preguntas por revisar no se aprueba.
+    const approve = await call(ana, 'POST', `/questionnaires/${questionnaire.id}/approve`);
+    expect(approve.status).toBe(409);
+    expect(await approve.json()).toMatchObject({ code: 'questions-to-review' });
   }, 150_000);
 
   it('un archivo que no es un Excel: FAILED con el motivo, y sale QuestionnaireFailed', async () => {

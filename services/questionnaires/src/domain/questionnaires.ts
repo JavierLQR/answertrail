@@ -3,6 +3,8 @@
 import type { Principal } from '@answertrail/auth';
 import type {
   CreateQuestionnaireUploadBody,
+  ExportTicket,
+  ReviewQuestionBody,
   QuestionnaireDetail,
   QuestionnaireList,
   QuestionnaireUploadTicket,
@@ -11,7 +13,9 @@ import type {
 } from '@answertrail/contracts';
 import { HttpError } from '@answertrail/lambda';
 
-import { questionnaireFile } from './keys';
+import { buildExport, ExportTooWideError } from './export';
+import { readQuestionnaire } from './parse';
+import { exportFile, questionnaireFile } from './keys';
 import type { QuestionnaireRecord, QuestionnairesDeps, QuestionRecord } from './types';
 
 /** Si el archivo no llega en un día, el TTL borra el cuestionario. */
@@ -78,6 +82,105 @@ export async function cancelUpload(
   throw new HttpError(409, 'questionnaire-not-pending', 'El cuestionario ya se está leyendo');
 }
 
+/** Aprueba un cuestionario listo, sin nada por revisar (Q5). Repetirlo responde lo mismo. */
+export async function approveQuestionnaire(
+  user: Principal,
+  questionnaireId: string,
+  deps: QuestionnairesDeps,
+): Promise<QuestionnaireView> {
+  const ref = { companyId: user.companyId, questionnaireId };
+  const approved = await deps.approveQuestionnaire(ref, user.userId, deps.now().toISOString());
+  if (approved) return toView(approved);
+  // No se pudo: el porqué está en la cabecera (con lectura fuerte: pudo cambiar hace un momento).
+  const record = await deps.getQuestionnaire(ref, { consistent: true });
+  if (!record) throw notFound();
+  if (record.status === 'APPROVED') return toView(record);
+  if (record.status === 'READY') {
+    throw new HttpError(409, 'questions-to-review', 'Quedan preguntas por revisar');
+  }
+  throw new HttpError(409, 'questionnaire-not-ready', 'El cuestionario todavía no está listo');
+}
+
+/**
+ * Exporta el cuestionario (Q6): el original con las respuestas, en S3, y su URL de descarga. Vale
+ * listo o aprobado.
+ */
+export async function exportQuestionnaire(
+  user: Principal,
+  questionnaireId: string,
+  deps: QuestionnairesDeps,
+): Promise<ExportTicket> {
+  const ref = { companyId: user.companyId, questionnaireId };
+  // Lecturas fuertes: el Excel tiene que llevar lo último que se guardó.
+  const record = await deps.getQuestionnaire(ref, { consistent: true });
+  if (!record) throw notFound();
+  if (record.status !== 'READY' && record.status !== 'APPROVED') {
+    throw new HttpError(409, 'questionnaire-not-ready', 'El cuestionario todavía no está listo');
+  }
+  const [original, questions] = await Promise.all([
+    deps.readFile(questionnaireFile(ref, record.format)),
+    deps.getQuestions(questionnaireId, { consistent: true }),
+  ]);
+  // Los leídos antes del paso 6 no guardaron dónde estaban sus preguntas: se vuelve a mirar.
+  const layout =
+    record.sheet !== undefined
+      ? { sheet: record.sheet, headerRow: record.headerRow ?? 0 }
+      : await readQuestionnaire(original, record.format).then(
+          ({ layout: found }) => found,
+          () => undefined,
+        );
+  let bytes: Uint8Array;
+  try {
+    bytes = await buildExport(original, record.format, layout, questions);
+  } catch (error) {
+    if (!(error instanceof ExportTooWideError)) throw error;
+    throw new HttpError(422, 'questionnaire-too-wide', error.message);
+  }
+  const key = exportFile(ref);
+  await deps.writeExport(key, bytes);
+  return deps.presignDownload(
+    key,
+    `${record.fileName.replace(/\.(xlsx|csv)$/i, '')}-respondido.xlsx`,
+  );
+}
+
+/** Una persona corrige o acepta una pregunta (Q3): devuelve la pregunta guardada. */
+export async function reviewQuestion(
+  user: Principal,
+  questionnaireId: string,
+  questionId: string,
+  body: ReviewQuestionBody,
+  deps: QuestionnairesDeps,
+): Promise<QuestionView> {
+  const ref = { companyId: user.companyId, questionnaireId };
+  const result = await deps.reviewQuestion(
+    ref,
+    questionId,
+    body.answer,
+    body.basedOn,
+    user.userId,
+    deps.now().toISOString(),
+  );
+  switch (result.outcome) {
+    case 'reviewed':
+      return toQuestionView(result.question);
+    case 'not-found':
+      throw new HttpError(
+        404,
+        'question-not-found',
+        'No existe esa pregunta, o todavía no tiene respuesta',
+      );
+    case 'approved':
+      throw new HttpError(409, 'questionnaire-approved', 'El cuestionario ya está aprobado');
+    case 'changed':
+      throw new HttpError(
+        409,
+        'question-changed',
+        'Alguien la cambió mientras tanto: recarga la página',
+      );
+  }
+}
+
 const notFound = () => new HttpError(404, 'questionnaire-not-found', 'No existe ese cuestionario');
 
 function toView(record: QuestionnaireRecord): QuestionnaireView {
@@ -92,6 +195,8 @@ function toView(record: QuestionnaireRecord): QuestionnaireView {
     toReview: record.toReview,
     failureReason: record.failureReason ?? null,
     createdAt: record.createdAt,
+    approvedBy: record.approvedBy ?? null,
+    approvedAt: record.approvedAt ?? null,
   };
 }
 
@@ -106,5 +211,7 @@ function toQuestionView(question: QuestionRecord): QuestionView {
     citations: question.citations ?? [],
     reason: question.reason ?? null,
     nextAttemptAt: question.nextAttemptAt ?? null,
+    reviewedBy: question.reviewedBy ?? null,
+    reviewedAt: question.reviewedAt ?? null,
   };
 }

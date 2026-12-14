@@ -24,12 +24,18 @@ locals {
     for format in ["xlsx", "csv"] :
     "${aws_s3_bucket.questionnaires.arn}/companies/*/questionnaires/*/original.${format}"
   ]
+  # El Excel respondido que arma la api al exportar.
+  exports = "${aws_s3_bucket.questionnaires.arn}/companies/*/questionnaires/*/export.xlsx"
 }
 
 module "api" {
   source     = "../../../infra/modules/lambda"
   name       = "answertrail-questionnaires-api-${local.environment}"
   source_dir = "${path.module}/../dist/api"
+  # Exportar abre el Excel original entero: un archivo de 5 MB pide ~5 s y ~900 MB con una vCPU
+  # entera (1.769 MB la da), y la API tiene 29 s como mucho (el límite de API Gateway).
+  memory_size = 1769
+  timeout     = 29
 
   environment = {
     TABLE_NAME           = aws_dynamodb_table.questionnaires.name
@@ -42,14 +48,28 @@ module "api" {
 
   policy_statements = [
     {
-      actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DeleteItem"]
+      # Corregir es una transacción (UpdateItem de la pregunta, y UpdateItem o ConditionCheckItem de
+      # la cabecera); aprobar, un UpdateItem.
+      actions = [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:DeleteItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:ConditionCheckItem",
+      ]
       resources = [aws_dynamodb_table.questionnaires.arn]
     },
     {
       # El permiso de subida se firma con las credenciales de la api: S3 solo lo acepta si ella
-      # puede escribir ese original.
-      actions   = ["s3:PutObject"]
+      # puede escribir ese original. Leerlo, para exportar.
+      actions   = ["s3:PutObject", "s3:GetObject"]
       resources = local.originals
+    },
+    {
+      # Escribir el Excel respondido, y firmar su descarga (que S3 acepta si ella puede leerlo).
+      actions   = ["s3:PutObject", "s3:GetObject"]
+      resources = [local.exports]
     },
     {
       actions   = ["ssm:GetParameter"]

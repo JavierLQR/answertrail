@@ -15,6 +15,8 @@ const ticket: QuestionnaireUploadTicket = {
     toReview: 0,
     failureReason: null,
     createdAt: '2026-12-13T12:00:00.000Z',
+    approvedBy: null,
+    approvedAt: null,
   },
   upload: { url: 'https://s3.test/b', fields: {}, expiresAt: '2026-12-13T12:15:00.000Z' },
 };

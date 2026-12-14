@@ -27,6 +27,7 @@ export const handler = onEvent(
     QuestionAnswered: live,
     QuestionDelayed: live,
     QuestionnaireReady: live,
+    QuestionnaireApproved: live,
     QuestionnaireFailed: live,
   },
   { sqs: new SQSClient(awsClientConfig()), queueUrl: config.QUEUE_URL, dlqUrl: config.DLQ_URL },

@@ -705,6 +705,19 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
     con una respuesta repetida;
   - `DELETE /questionnaires/{id}` solo vale mientras espera su archivo: la web cancela así una
     subida que no llegó a S3.
+- *(decidido en el paso 6)*:
+  - corregir o aceptar (`PATCH …/questions/{questionId}`, `{ answer }` de 1 a 4.000 caracteres)
+    vale para una pregunta con resultado de un cuestionario en `ANSWERING` o `READY`; lee la
+    pregunta y escribe con una transacción condicionada a lo leído (estado y empresa; la cabecera
+    en `ANSWERING` o `READY`) y a la versión que veía la persona (`basedOn`, el `reviewedAt` que se
+    le enseñó), que baja `toReview` si estaba por revisar; si otra persona la cambió, 409
+    `question-changed` *(tras la revisión del paso 6)*; un choque con otra transacción a la vez se
+    reintenta;
+  - aprobar devuelve la cabecera escrita por la actualización condicionada (no la vuelve a leer);
+    si no se pudo, 404, 409 `questions-to-review`, 409 `questionnaire-not-ready`, o la misma
+    respuesta si ya estaba aprobado; `QuestionnaireApproved` lleva como actor a quien aprobó;
+  - exportar vale en `READY` o `APPROVED`; la cabecera guarda `sheet` y `headerRow` (dónde estaban
+    las preguntas) para escribir las tres columnas en su sitio (ADR 0009).
 
 ### `notifications` (acordado)
 

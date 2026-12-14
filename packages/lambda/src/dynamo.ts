@@ -27,3 +27,30 @@ export function toPage<T>(
   const last = page.at(-1);
   return { items: page, nextCursor: items.length > PAGE_SIZE && last ? idOf(last) : null };
 }
+
+/**
+ * Reintenta una transacción que DynamoDB canceló solo por chocar con otra a la vez
+ * (TransactionConflict), como mucho `tries` veces. Si falló una condición, el error sale tal cual:
+ * eso no lo arregla repetir.
+ */
+export async function retryOnConflict<T>(
+  attempt: () => Promise<T>,
+  delayMs = 50,
+  tries = 3,
+): Promise<T> {
+  for (let n = 1; ; n += 1) {
+    try {
+      return await attempt();
+    } catch (error) {
+      const reasons =
+        (error as { CancellationReasons?: { Code?: string }[] }).CancellationReasons ?? [];
+      const onlyConflict =
+        error instanceof Error &&
+        error.name === 'TransactionCanceledException' &&
+        reasons.some((reason) => reason.Code === 'TransactionConflict') &&
+        !reasons.some((reason) => reason.Code === 'ConditionalCheckFailed');
+      if (!onlyConflict || n >= tries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs * n));
+    }
+  }
+}

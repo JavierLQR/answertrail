@@ -13,6 +13,7 @@ export type LiveEvent =
   | ReceivedEvent<'QuestionAnswered'>
   | ReceivedEvent<'QuestionDelayed'>
   | ReceivedEvent<'QuestionnaireReady'>
+  | ReceivedEvent<'QuestionnaireApproved'>
   | ReceivedEvent<'QuestionnaireFailed'>;
 
 export interface LiveDeps {
@@ -61,6 +62,12 @@ export function toLiveMessage(event: LiveEvent): LiveMessage {
       const { questionnaireId, toReview } = event.data;
       return { kind: 'questionnaire', questionnaireId, status: 'READY', toReview };
     }
+    case 'QuestionnaireApproved':
+      return {
+        kind: 'questionnaire',
+        questionnaireId: event.data.questionnaireId,
+        status: 'APPROVED',
+      };
     case 'QuestionnaireFailed': {
       const { questionnaireId, reason } = event.data;
       return { kind: 'questionnaire', questionnaireId, status: 'FAILED', reason: short(reason) };

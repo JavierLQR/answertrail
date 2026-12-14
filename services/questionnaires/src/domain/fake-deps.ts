@@ -5,11 +5,12 @@ import type { QuestionnaireStatus, QuestionStatus } from '@answertrail/contracts
 import { ulid } from 'ulid';
 
 import { questionId } from './keys';
-import type {
-  QuestionnaireRecord,
-  QuestionnaireRef,
-  QuestionnairesDeps,
-  QuestionRecord,
+import {
+  HAS_RESULT,
+  type QuestionnaireRecord,
+  type QuestionnaireRef,
+  type QuestionnairesDeps,
+  type QuestionRecord,
 } from './types';
 
 const key = (ref: QuestionnaireRef) => `${ref.companyId}/${ref.questionnaireId}`;
@@ -19,6 +20,9 @@ export function fakeDeps() {
   const questions = new Map<string, QuestionRecord[]>();
   const files = new Map<string, Uint8Array>();
   const presigned: { key: string; size: number; format: string }[] = [];
+  const downloads: { key: string; fileName: string }[] = [];
+  /** Qué se leyó con lectura fuerte (para comprobar las que deciden un resultado). */
+  const consistentReads: string[] = [];
 
   const move = (
     ref: QuestionnaireRef,
@@ -55,7 +59,8 @@ export function fakeDeps() {
     async createQuestionnaire(record) {
       questionnaires.set(key(record), { ...record });
     },
-    async getQuestionnaire(ref) {
+    async getQuestionnaire(ref, options) {
+      if (options?.consistent) consistentReads.push('questionnaire');
       const record = questionnaires.get(key(ref));
       return record && { ...record };
     },
@@ -70,7 +75,8 @@ export function fakeDeps() {
       if (questionnaires.get(key(ref))?.status !== 'PENDING') return false;
       return questionnaires.delete(key(ref));
     },
-    async getQuestions(id) {
+    async getQuestions(id, options) {
+      if (options?.consistent) consistentReads.push('questions');
       return (questions.get(id) ?? []).map((q) => ({ ...q }));
     },
     async claimQuestionnaire(ref) {
@@ -94,8 +100,8 @@ export function fakeDeps() {
       });
       questions.set(questionnaire.questionnaireId, saved);
     },
-    async startAnswering(ref, total) {
-      return move(ref, ['PARSING'], { status: 'ANSWERING', total }) !== undefined;
+    async startAnswering(ref, total, layout) {
+      return move(ref, ['PARSING'], { status: 'ANSWERING', total, ...layout }) !== undefined;
     },
     async failQuestionnaire(ref, reason) {
       return (
@@ -131,6 +137,30 @@ export function fakeDeps() {
         nextAttemptAt,
       });
     },
+    async approveQuestionnaire(ref, approvedBy, approvedAt) {
+      const current = questionnaires.get(key(ref));
+      if (!current || current.status !== 'READY' || current.toReview !== 0) return undefined;
+      return move(ref, ['READY'], { status: 'APPROVED', approvedBy, approvedAt });
+    },
+    async reviewQuestion(ref, id, answer, basedOn, reviewedBy, reviewedAt) {
+      const current = question(ref, id);
+      if (!current || current.companyId !== ref.companyId || !HAS_RESULT.includes(current.status)) {
+        return { outcome: 'not-found' };
+      }
+      // Como la transacción: primero la cabecera (aprobado), después la versión (cambiada).
+      const header = questionnaires.get(key(ref))!;
+      if (!['ANSWERING', 'READY'].includes(header.status)) return { outcome: 'approved' };
+      if ((current.reviewedAt ?? null) !== basedOn) return { outcome: 'changed' };
+      if (current.status === 'TO_REVIEW') header.toReview -= 1;
+      Object.assign(current, {
+        status: 'REVIEWED',
+        answer,
+        reason: undefined,
+        reviewedBy,
+        reviewedAt,
+      });
+      return { outcome: 'reviewed', question: { ...current } };
+    },
     async markReadyIfDone(ref) {
       const current = questionnaires.get(key(ref));
       if (!current || current.done !== current.total) return false;
@@ -144,6 +174,13 @@ export function fakeDeps() {
         expiresAt: '2026-12-13T12:15:00.000Z',
       };
     },
+    async writeExport(fileKey, bytes) {
+      files.set(fileKey, bytes);
+    },
+    async presignDownload(fileKey, fileName) {
+      downloads.push({ key: fileKey, fileName });
+      return { url: `https://s3.test/download/${fileKey}`, expiresAt: '2026-12-13T12:15:00.000Z' };
+    },
     async readFile(fileKey) {
       const file = files.get(fileKey);
       if (!file) throw new Error(`NoSuchKey: ${fileKey}`);
@@ -151,5 +188,5 @@ export function fakeDeps() {
     },
   };
 
-  return { deps, questionnaires, questions, files, presigned };
+  return { deps, questionnaires, questions, files, presigned, downloads, consistentReads };
 }

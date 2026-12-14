@@ -30,6 +30,8 @@ describe('la lógica de la API de questionnaires', () => {
       toReview: 0,
       failureReason: null,
       createdAt: '2026-12-13T12:00:00.000Z',
+      approvedBy: null,
+      approvedAt: null,
     });
     expect(questionnaires.get(`acme/${id}`)).toMatchObject({
       uploadedBy: 'u_ana',
@@ -81,6 +83,8 @@ describe('la lógica de la API de questionnaires', () => {
         citations: [citation],
         reason: null,
         nextAttemptAt: null,
+        reviewedBy: null,
+        reviewedAt: null,
       },
       {
         id: '0002',
@@ -91,6 +95,8 @@ describe('la lógica de la API de questionnaires', () => {
         citations: [],
         reason: null,
         nextAttemptAt: null,
+        reviewedBy: null,
+        reviewedAt: null,
       },
     ]);
     await expect(getQuestionnaire(beto, questionnaire.id, deps)).rejects.toMatchObject({

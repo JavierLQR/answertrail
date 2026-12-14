@@ -109,6 +109,11 @@ describe('toLiveMessage', () => {
       { kind: 'questionnaire', questionnaireId: QNR, status: 'READY', toReview: 3 },
     ],
     [
+      'QuestionnaireApproved → cuestionario APPROVED',
+      event('QuestionnaireApproved', { questionnaireId: QNR }),
+      { kind: 'questionnaire', questionnaireId: QNR, status: 'APPROVED' },
+    ],
+    [
       'QuestionnaireFailed → cuestionario FAILED con el motivo',
       event('QuestionnaireFailed', { questionnaireId: QNR, reason: 'no tiene preguntas' }),
       {

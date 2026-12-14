@@ -2,7 +2,7 @@
 // acaba en FAILED con su motivo, sin reintentos. Un fallo pasajero de S3 o DynamoDB se relanza, y S3
 // vuelve a llamar: reclamar vale desde PARSING y guardar las preguntas no pisa las ya guardadas.
 import { questionnaireFile } from './keys';
-import { parseQuestions, QuestionnaireFileError } from './parse';
+import { QuestionnaireFileError, type QuestionsLayout, readQuestionnaire } from './parse';
 import type { ParserDeps, QuestionnaireFormat, QuestionnaireRef } from './types';
 
 type Outcome = { outcome: 'parsed' | 'failed' | 'skipped'; correlationId?: string };
@@ -22,8 +22,12 @@ export async function parseQuestionnaire(
   const { correlationId } = claimed;
 
   let questions: { row: number; text: string }[];
+  let layout: QuestionsLayout;
   try {
-    questions = await parseQuestions(await deps.readFile(questionnaireFile(ref, format)), format);
+    ({ questions, layout } = await readQuestionnaire(
+      await deps.readFile(questionnaireFile(ref, format)),
+      format,
+    ));
   } catch (error) {
     if (!(error instanceof QuestionnaireFileError)) throw error;
     const failed = await deps.failQuestionnaire(ref, error.message);
@@ -31,8 +35,9 @@ export async function parseQuestionnaire(
   }
 
   await deps.saveQuestions(claimed, questions);
-  if (!(await deps.startAnswering(ref, questions.length)))
+  if (!(await deps.startAnswering(ref, questions.length, layout))) {
     return { outcome: 'skipped', correlationId };
+  }
   // Las respuestas pueden llegar antes que esto (cada pregunta guardada ya sale a responderse), y
   // mientras estaba en PARSING nadie podía cerrarlo: si ya están todas, se cierra aquí.
   await deps.markReadyIfDone(ref);

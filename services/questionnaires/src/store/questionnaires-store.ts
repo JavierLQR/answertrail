@@ -3,10 +3,17 @@
 // (para leerlas juntas y en orden). Diseño completo en docs/design (Modelo de datos · questionnaires).
 import { QuestionnaireStatus, QuestionStatus } from '@answertrail/contracts';
 import type { StreamChange } from '@answertrail/contracts/bus';
-import { ifConditionHolds, isConditionFailure, PAGE_SIZE, toPage } from '@answertrail/lambda';
+import {
+  ifConditionHolds,
+  isConditionFailure,
+  PAGE_SIZE,
+  retryOnConflict,
+  toPage,
+} from '@answertrail/lambda';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { Entity } from 'dynamodb-toolbox/entity';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
+import { ConditionCheck } from 'dynamodb-toolbox/entity/actions/transactCheck';
 import { EntityFormatter } from 'dynamodb-toolbox/entity/actions/format';
 import { GetItemCommand } from 'dynamodb-toolbox/entity/actions/get';
 import { PutItemCommand } from 'dynamodb-toolbox/entity/actions/put';
@@ -27,10 +34,12 @@ import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
 import { prefix } from 'dynamodb-toolbox/transformers/prefix';
 
 import { questionId } from '../domain/keys';
-import type {
-  QuestionnaireChange,
-  QuestionnaireRecord,
-  QuestionnairesStore,
+import {
+  HAS_RESULT,
+  type QuestionnaireChange,
+  type QuestionnaireRecord,
+  type QuestionnairesStore,
+  type QuestionRecord,
 } from '../domain/types';
 
 const questionnaireSchema = item({
@@ -48,6 +57,10 @@ const questionnaireSchema = item({
   correlationId: string(),
   createdAt: string(),
   expiresAt: number().optional(),
+  approvedBy: string().optional(),
+  approvedAt: string().optional(),
+  sheet: number().optional(),
+  headerRow: number().optional(),
 });
 
 const questionSchema = item({
@@ -63,6 +76,8 @@ const questionSchema = item({
   citations: list(map({ documentId: string(), documentName: string(), page: number() })).optional(),
   reason: string().optional(),
   nextAttemptAt: string().optional(),
+  reviewedBy: string().optional(),
+  reviewedAt: string().optional(),
 });
 
 const questionnairesTable = (name?: string, documentClient?: DynamoDBDocumentClient) =>
@@ -115,8 +130,13 @@ export function createQuestionnairesStore(
       await Questionnaire.build(PutItemCommand).item(record).send();
     },
 
-    async getQuestionnaire(ref) {
-      return (await Questionnaire.build(GetItemCommand).key(ref).send()).Item;
+    async getQuestionnaire(ref, options) {
+      return (
+        await Questionnaire.build(GetItemCommand)
+          .key(ref)
+          .options({ consistent: options?.consistent })
+          .send()
+      ).Item;
     },
 
     async listQuestionnaires(companyId, cursor) {
@@ -144,12 +164,13 @@ export function createQuestionnairesStore(
       );
     },
 
-    async getQuestions(id) {
+    async getQuestions(id, options) {
       const { Items = [] } = await table
         .build(QueryCommand)
         .entities(Question)
         .query({ partition: `QNR#${id}`, range: { beginsWith: 'Q#' } })
-        .options({ maxPages: Number.POSITIVE_INFINITY }) // 500 preguntas con respuesta pueden pasar de 1 MB
+        // 500 preguntas con respuesta pueden pasar de 1 MB: todas las páginas.
+        .options({ maxPages: Number.POSITIVE_INFINITY, consistent: options?.consistent })
         .send();
       return Items;
     },
@@ -196,10 +217,10 @@ export function createQuestionnairesStore(
       }
     },
 
-    startAnswering(ref, total) {
+    startAnswering(ref, total, layout) {
       return ifConditionHolds(
         Questionnaire.build(UpdateItemCommand)
-          .item({ ...ref, status: 'ANSWERING', total })
+          .item({ ...ref, status: 'ANSWERING', total, ...layout })
           .options({ condition: { attr: 'status', eq: 'PARSING' } })
           .send(),
       );
@@ -278,6 +299,95 @@ export function createQuestionnairesStore(
           })
           .send(),
       );
+    },
+
+    async approveQuestionnaire(ref, approvedBy, approvedAt) {
+      try {
+        const { Attributes } = await Questionnaire.build(UpdateItemCommand)
+          .item({ ...ref, status: 'APPROVED', approvedBy, approvedAt })
+          .options({
+            // Q5: solo listo y sin nada por revisar.
+            condition: {
+              and: [
+                { attr: 'status', eq: 'READY' },
+                { attr: 'toReview', eq: 0 },
+              ],
+            },
+            returnValues: 'ALL_NEW',
+          })
+          .send();
+        return Attributes as QuestionnaireRecord | undefined;
+      } catch (error) {
+        if (isConditionFailure(error)) return undefined;
+        throw error;
+      }
+    },
+
+    reviewQuestion(ref, questionId, answer, basedOn, reviewedBy, reviewedAt) {
+      const key = { questionnaireId: ref.questionnaireId, questionId };
+      const editable = { attr: 'status' as const, in: ['ANSWERING' as const, 'READY' as const] };
+      // Si DynamoDB la cancela solo por chocar con otra transacción (otra respuesta o revisión del
+      // mismo cuestionario, a la vez), se vuelve a leer y a intentar.
+      return retryOnConflict(async () => {
+        const { Item: question } = await Question.build(GetItemCommand)
+          .key(key)
+          .options({ consistent: true })
+          .send();
+        // La clave de la pregunta no lleva la empresa: se comprueba aquí y en la condición.
+        if (
+          !question ||
+          question.companyId !== ref.companyId ||
+          !HAS_RESULT.includes(question.status)
+        ) {
+          return { outcome: 'not-found' as const };
+        }
+        const wasToReview = question.status === 'TO_REVIEW';
+        try {
+          await executeTransaction(
+            Question.build(UpdateTransaction)
+              .item({
+                ...key,
+                status: 'REVIEWED',
+                answer,
+                reason: $remove(),
+                reviewedBy,
+                reviewedAt,
+              })
+              .options({
+                condition: {
+                  and: [
+                    { attr: 'status', eq: question.status },
+                    { attr: 'companyId', eq: ref.companyId },
+                    // Sobre la versión que veía: si otra persona la cambió después, falla (changed).
+                    basedOn === null
+                      ? { attr: 'reviewedAt', exists: false }
+                      : { attr: 'reviewedAt', eq: basedOn },
+                  ],
+                },
+              }),
+            wasToReview
+              ? Questionnaire.build(UpdateTransaction)
+                  .item({ ...ref, toReview: $add(-1) })
+                  .options({ condition: editable })
+              : Questionnaire.build(ConditionCheck).key(ref).condition(editable),
+          );
+        } catch (error) {
+          const reasons = isTransactionCancelled(error) ? (error.CancellationReasons ?? []) : [];
+          if (reasons[1]?.Code === 'ConditionalCheckFailed')
+            return { outcome: 'approved' as const };
+          if (reasons[0]?.Code === 'ConditionalCheckFailed') return { outcome: 'changed' as const };
+          throw error; // un TransactionConflict lo reintenta retryOnConflict
+        }
+        const reviewed: QuestionRecord = {
+          ...question,
+          status: 'REVIEWED',
+          answer,
+          reason: undefined,
+          reviewedBy,
+          reviewedAt,
+        };
+        return { outcome: 'reviewed' as const, question: reviewed };
+      });
     },
 
     markReadyIfDone(ref) {

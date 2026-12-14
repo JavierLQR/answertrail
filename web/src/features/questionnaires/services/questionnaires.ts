@@ -1,9 +1,13 @@
 // Las llamadas de las páginas de cuestionarios a la API, validando con los contratos.
 import {
   CreateQuestionnaireUploadBody,
+  ExportTicket,
   QuestionnaireDetail,
   QuestionnaireList,
   QuestionnaireUploadTicket,
+  QuestionnaireView,
+  QuestionView,
+  ReviewQuestionBody,
 } from '@answertrail/contracts';
 
 import { ApiError, api } from '@/lib/api';
@@ -39,4 +43,32 @@ export async function cancelUpload(id: string): Promise<boolean> {
     if (error instanceof ApiError && error.status === 409) return false;
     throw error;
   }
+}
+
+const path = (id: string) => `/questionnaires/${encodeURIComponent(id)}`;
+
+/**
+ * Guarda la respuesta revisada de una pregunta (corregida o aceptada). `basedOn` es el `reviewedAt`
+ * de la versión que se veía: si otra persona la cambió después, la API responde 409.
+ */
+export function reviewQuestion(
+  id: string,
+  questionId: string,
+  answer: string,
+  basedOn: string | null,
+): Promise<QuestionView> {
+  return api(`${path(id)}/questions/${encodeURIComponent(questionId)}`, {
+    method: 'PATCH',
+    body: ReviewQuestionBody.parse({ answer, basedOn }),
+    schema: QuestionView,
+  });
+}
+
+export function approveQuestionnaire(id: string): Promise<QuestionnaireView> {
+  return api(`${path(id)}/approve`, { method: 'POST', schema: QuestionnaireView });
+}
+
+/** Arma el Excel respondido y devuelve su URL de descarga. */
+export function exportQuestionnaire(id: string): Promise<ExportTicket> {
+  return api(`${path(id)}/export`, { method: 'POST', schema: ExportTicket });
 }

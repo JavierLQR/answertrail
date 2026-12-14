@@ -27,6 +27,8 @@ const header = (overrides: Partial<QuestionnaireView> = {}): QuestionnaireView =
   toReview: 0,
   failureReason: null,
   createdAt: '2026-12-13T12:00:00.000Z',
+  approvedBy: null,
+  approvedAt: null,
   ...overrides,
 });
 const question = (id: string, status: QuestionnaireDetail['questions'][number]['status']) => ({
@@ -38,6 +40,8 @@ const question = (id: string, status: QuestionnaireDetail['questions'][number]['
   citations: [],
   reason: null,
   nextAttemptAt: null,
+  reviewedBy: null,
+  reviewedAt: null,
 });
 
 describe('los GET no hacen retroceder lo que trajeron los avisos', () => {
@@ -102,5 +106,26 @@ describe('los GET no hacen retroceder lo que trajeron los avisos', () => {
       ['ANSWERING', 2],
       ['READY', 0],
     ]);
+  });
+
+  it('dos copias revisadas: gana la revisión más nueva (un GET en vuelo no deshace una corrección)', () => {
+    const reviewed = (answer: string, reviewedAt: string) => ({
+      ...question('0001', 'REVIEWED'),
+      answer,
+      reviewedBy: 'u_ana',
+      reviewedAt,
+    });
+    const before: QuestionnaireDetail = {
+      questionnaire: header({ status: 'READY', done: 1 }),
+      questions: [reviewed('Sí, siempre.', '2026-12-13T12:05:00.000Z')],
+    };
+    const fetched: QuestionnaireDetail = {
+      questionnaire: header({ status: 'READY', done: 1 }),
+      questions: [reviewed('Sí.', '2026-12-13T12:00:00.000Z')],
+    };
+
+    expect(keepQuestionnaireAhead(before, fetched).questions[0]).toMatchObject({
+      answer: 'Sí, siempre.',
+    });
   });
 });

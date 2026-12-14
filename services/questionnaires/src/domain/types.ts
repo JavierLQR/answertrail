@@ -24,6 +24,11 @@ export type QuestionnaireRecord = QuestionnaireRef & {
   createdAt: string;
   /** Solo mientras está en PENDING: si el archivo nunca llega, el TTL lo borra (segundos epoch). */
   expiresAt?: number;
+  approvedBy?: string;
+  approvedAt?: string;
+  /** Dónde estaban las preguntas (para exportar): la hoja, desde 0, y la fila de la cabecera, desde 1. */
+  sheet?: number;
+  headerRow?: number;
 };
 
 export type QuestionRecord = {
@@ -41,6 +46,8 @@ export type QuestionRecord = {
   citations?: Citation[];
   reason?: string;
   nextAttemptAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
 };
 
 /** El resultado de una pregunta, tal como llega en QuestionAnswered. */
@@ -53,7 +60,11 @@ type AnswerResult = {
 
 export interface QuestionnairesStore {
   createQuestionnaire(record: QuestionnaireRecord): Promise<void>;
-  getQuestionnaire(ref: QuestionnaireRef): Promise<QuestionnaireRecord | undefined>;
+  /** `consistent`: lectura fuerte, para decidir algo justo después de una escritura. */
+  getQuestionnaire(
+    ref: QuestionnaireRef,
+    options?: { consistent?: boolean },
+  ): Promise<QuestionnaireRecord | undefined>;
   listQuestionnaires(
     companyId: string,
     cursor?: string,
@@ -61,7 +72,10 @@ export interface QuestionnairesStore {
   /** Borra uno que sigue en PENDING (una subida que no llegó a S3). false si no estaba así. */
   removePending(ref: QuestionnaireRef): Promise<boolean>;
   /** Todas las preguntas, en el orden de la hoja. */
-  getQuestions(questionnaireId: string): Promise<QuestionRecord[]>;
+  getQuestions(
+    questionnaireId: string,
+    options?: { consistent?: boolean },
+  ): Promise<QuestionRecord[]>;
   /** PENDING o PARSING → PARSING, sin caducidad. undefined si no estaba en esos estados. */
   claimQuestionnaire(ref: QuestionnaireRef): Promise<QuestionnaireRecord | undefined>;
   /** Guarda las preguntas en PENDING (Q#0001…); las que ya existen no se tocan. */
@@ -69,8 +83,12 @@ export interface QuestionnairesStore {
     questionnaire: QuestionnaireRecord,
     questions: { row: number; text: string }[],
   ): Promise<void>;
-  /** PARSING → ANSWERING con su total. */
-  startAnswering(ref: QuestionnaireRef, total: number): Promise<boolean>;
+  /** PARSING → ANSWERING con su total, y dónde estaban las preguntas. */
+  startAnswering(
+    ref: QuestionnaireRef,
+    total: number,
+    layout?: { sheet: number; headerRow: number },
+  ): Promise<boolean>;
   /** PENDING o PARSING → FAILED con su motivo. */
   failQuestionnaire(ref: QuestionnaireRef, reason: string): Promise<boolean>;
   /** La respuesta y el contador, en una transacción. false si ya tenía resultado o no es de esa empresa. */
@@ -84,7 +102,33 @@ export interface QuestionnairesStore {
   ): Promise<boolean>;
   /** ANSWERING → READY si ya están todas (done = total). Solo una llamada lo consigue. */
   markReadyIfDone(ref: QuestionnaireRef): Promise<boolean>;
+  /** READY sin nada por revisar → APPROVED. Devuelve la cabecera aprobada, o undefined si no se pudo. */
+  approveQuestionnaire(
+    ref: QuestionnaireRef,
+    approvedBy: string,
+    approvedAt: string,
+  ): Promise<QuestionnaireRecord | undefined>;
+  /**
+   * Una persona corrige o acepta una pregunta con resultado: pasa a REVIEWED y, si estaba por
+   * revisar, toReview baja uno, en la misma transacción. `basedOn` es el `reviewedAt` que veía (null
+   * si nadie la había revisado): si ya no es el de ahora, otra persona la cambió (`changed`).
+   */
+  reviewQuestion(
+    ref: QuestionnaireRef,
+    questionId: string,
+    answer: string,
+    basedOn: string | null,
+    reviewedBy: string,
+    reviewedAt: string,
+  ): Promise<ReviewOutcome>;
 }
+
+type ReviewOutcome =
+  | { outcome: 'reviewed'; question: QuestionRecord }
+  | { outcome: 'not-found' | 'approved' | 'changed' };
+
+/** Una pregunta "tiene resultado" (se puede revisar) desde ANSWERED o TO_REVIEW. */
+export const HAS_RESULT: QuestionRecord['status'][] = ['ANSWERED', 'TO_REVIEW', 'REVIEWED'];
 
 /** Lo que necesita la API: la tabla, el permiso de subida, y de dónde salen los ids y la hora. */
 export type QuestionnairesDeps = QuestionnairesStore &
@@ -123,4 +167,8 @@ export interface QuestionnaireFiles {
     format: QuestionnaireFormat,
   ): Promise<UploadTicket['upload']>;
   readFile(key: string): Promise<Uint8Array>;
+  /** Guarda el Excel exportado. */
+  writeExport(key: string, bytes: Uint8Array): Promise<void>;
+  /** La URL de descarga (15 minutos), con el nombre con el que se guardará. */
+  presignDownload(key: string, fileName: string): Promise<{ url: string; expiresAt: string }>;
 }

@@ -37,7 +37,13 @@ describe('parseQuestionnaire', () => {
       outcome: 'parsed',
       correlationId: 'c-1',
     });
-    await expect(current(fake)).resolves.toMatchObject({ status: 'ANSWERING', total: 2 });
+    // Y dónde estaban: la primera hoja, con la cabecera en la fila 1 (para exportar).
+    await expect(current(fake)).resolves.toMatchObject({
+      status: 'ANSWERING',
+      total: 2,
+      sheet: 0,
+      headerRow: 1,
+    });
     expect((await fake.deps.getQuestions(ref.questionnaireId)).map((q) => q.text)).toEqual([
       '¿MFA?',
       '¿Copias?',

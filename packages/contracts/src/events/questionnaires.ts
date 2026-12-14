@@ -45,6 +45,9 @@ export const QuestionnaireReady = z.object({
   toReview: z.number().int().nonnegative(),
 });
 
+/** Una persona lo aprobó: no queda nada por revisar (notifications avisa al sistema de la empresa). */
+export const QuestionnaireApproved = z.object({ questionnaireId: QuestionnaireId });
+
 export const QuestionnaireFailed = z.object({
   questionnaireId: QuestionnaireId,
   reason: z.string(),

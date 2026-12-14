@@ -89,9 +89,14 @@ export function keepQuestionnaireAhead(
   const known = new Map(old.questions.map((question) => [question.id, question]));
   const questions = fetched.questions.map((question) => {
     const previous = known.get(question.id);
-    return previous && QUESTION_RANK[previous.status] > QUESTION_RANK[question.status]
-      ? previous
-      : question;
+    if (!previous) return question;
+    if (QUESTION_RANK[previous.status] > QUESTION_RANK[question.status]) return previous;
+    // Las dos revisadas: gana la revisión más nueva (un GET en vuelo no deshace una corrección).
+    const newer =
+      previous.status === 'REVIEWED' &&
+      question.status === 'REVIEWED' &&
+      (previous.reviewedAt ?? '') > (question.reviewedAt ?? '');
+    return newer ? previous : question;
   });
   const header =
     QUESTIONNAIRE_RANK[old.questionnaire.status] > QUESTIONNAIRE_RANK[fetched.questionnaire.status]

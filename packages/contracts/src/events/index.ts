@@ -14,6 +14,7 @@ import {
 import {
   QuestionAnswered,
   QuestionDelayed,
+  QuestionnaireApproved,
   QuestionnaireFailed,
   QuestionnaireParsed,
   QuestionnaireReady,
@@ -34,6 +35,7 @@ export {
 export {
   QuestionAnswered,
   QuestionDelayed,
+  QuestionnaireApproved,
   QuestionnaireFailed,
   QuestionnaireParsed,
   QuestionnaireReady,
@@ -67,6 +69,7 @@ export const Events = {
   QuestionAnswered,
   QuestionDelayed,
   QuestionnaireReady,
+  QuestionnaireApproved,
   QuestionnaireFailed,
 } as const;
 export type EventType = keyof typeof Events;

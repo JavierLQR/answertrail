@@ -97,6 +97,24 @@ describe('questionnaireEvents', () => {
     ]);
   });
 
+  it('de READY a APPROVED: QuestionnaireApproved, con quien lo aprobó como actor', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: header({ status: 'READY', total: 2, done: 2 }),
+        new: header({ status: 'APPROVED', total: 2, done: 2, approvedBy: 'u_beto' }),
+      }),
+    ).toEqual([
+      {
+        ...envelope,
+        actorId: 'u_beto',
+        type: 'QuestionnaireApproved',
+        data: { questionnaireId: id },
+      },
+    ]);
+  });
+
   it('a FAILED: QuestionnaireFailed con el motivo', () => {
     expect(
       questionnaireEvents({

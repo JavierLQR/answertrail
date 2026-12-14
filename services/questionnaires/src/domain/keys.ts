@@ -7,6 +7,11 @@ export function questionnaireFile(ref: QuestionnaireRef, format: QuestionnaireFo
   return `companies/${ref.companyId}/questionnaires/${ref.questionnaireId}/original.${format}`;
 }
 
+/** Dónde se guarda el Excel exportado de un cuestionario. */
+export function exportFile(ref: QuestionnaireRef): string {
+  return `companies/${ref.companyId}/questionnaires/${ref.questionnaireId}/export.xlsx`;
+}
+
 /** El id de la pregunta n (desde 1): 4 cifras, así las preguntas se ordenan solas. */
 export const questionId = (n: number) => String(n).padStart(4, '0');
 

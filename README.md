@@ -8,11 +8,12 @@ revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
 Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
 corre en LocalStack.
 
-> **Estado:** fase 1, paso 5 de 7. Ya funcionan el login con Google, la sesión en cookies, los
+> **Estado:** fase 1, paso 6 de 7. Ya funcionan el login con Google, la sesión en cookies, los
 > documentos (subir un PDF, sacar su texto página por página e indexarlo en Pinecone con los
 > embeddings de Gemini) y los cuestionarios: subir un Excel o CSV, leer sus preguntas y responder
 > cada una con la IA, citando documento y página, o dejarla por revisar con el motivo. Con Pusher,
-> la web se pone al día sola mientras tanto. El diseño completo está en
+> la web se pone al día sola mientras tanto. Una persona corrige lo que quedó por revisar, aprueba
+> y descarga el Excel del cliente respondido. El diseño completo está en
 > [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md), y las decisiones,
 > en [docs/adr](docs/adr).
 
@@ -39,7 +40,8 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    "Leyendo", a "Indexando" y a "Listo" (con las claves de la IA). En "Cuestionarios", sube un
    Excel o CSV con una pregunta por fila: se abre su página y ves cada pregunta respondida con sus
    citas o "Por revisar" con el motivo. Con las claves de Pusher, todo se actualiza solo; sin ellas,
-   con "Actualizar".
+   con "Actualizar". Corrige o acepta las que quedaron por revisar, pulsa "Aprobar" y "Descargar
+   Excel": es el archivo del cliente con la respuesta, la evidencia y el estado de cada pregunta.
 
 Los atajos llaman a los scripts de `scripts/`, que es donde está explicado cada paso. Desplegar un
 solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answering`,

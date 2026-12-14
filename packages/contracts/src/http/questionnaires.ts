@@ -47,6 +47,9 @@ export const QuestionView = z.object({
   citations: z.array(Citation),
   reason: z.string().nullable(),
   nextAttemptAt: z.iso.datetime().nullable(),
+  /** Quién la corrigió o la aceptó, y cuándo (null mientras nadie la ha revisado). */
+  reviewedBy: z.string().nullable(),
+  reviewedAt: z.iso.datetime().nullable(),
 });
 export type QuestionView = z.infer<typeof QuestionView>;
 
@@ -61,6 +64,9 @@ export const QuestionnaireView = z.object({
   toReview: z.number().int().nonnegative(),
   failureReason: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  /** Quién lo aprobó, y cuándo (null mientras no está aprobado). */
+  approvedBy: z.string().nullable(),
+  approvedAt: z.iso.datetime().nullable(),
 });
 export type QuestionnaireView = z.infer<typeof QuestionnaireView>;
 
@@ -98,3 +104,18 @@ export const QuestionnaireUploadTicket = z.object({
   upload: UploadTicket.shape.upload,
 });
 export type QuestionnaireUploadTicket = z.infer<typeof QuestionnaireUploadTicket>;
+
+/**
+ * Lo que manda la web a PATCH /questionnaires/{id}/questions/{questionId}: la respuesta revisada, y
+ * en qué versión se basa (el `reviewedAt` que veía, o null si nadie la había revisado). Si otra
+ * persona la cambió después, la API responde 409 en vez de pisarla.
+ */
+export const ReviewQuestionBody = z.object({
+  answer: z.string().trim().min(1).max(4000),
+  basedOn: z.iso.datetime().nullable(),
+});
+export type ReviewQuestionBody = z.infer<typeof ReviewQuestionBody>;
+
+/** La respuesta de POST /questionnaires/{id}/export: la URL de descarga del Excel, y hasta cuándo vale. */
+export const ExportTicket = z.object({ url: z.url(), expiresAt: z.iso.datetime() });
+export type ExportTicket = z.infer<typeof ExportTicket>;

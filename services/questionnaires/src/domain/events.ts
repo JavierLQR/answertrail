@@ -56,6 +56,15 @@ export function questionnaireEvents(change: QuestionnaireChange): OutgoingEvent[
           },
         },
       ];
+    case 'APPROVED':
+      return [
+        {
+          ...envelope,
+          actorId: current.approvedBy ?? current.uploadedBy, // quien lo aprobó
+          type: 'QuestionnaireApproved',
+          data: { questionnaireId },
+        },
+      ];
     case 'FAILED':
       return [
         {

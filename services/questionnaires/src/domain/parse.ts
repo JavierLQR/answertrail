@@ -23,12 +23,17 @@ export class QuestionnaireFileError extends Error {}
 
 type Sheet = string[][];
 
-export async function parseQuestions(
+/** Dónde estaban las preguntas: la hoja (desde 0) y la fila de la cabecera (desde 1; 0 si no había). */
+export type QuestionsLayout = { sheet: number; headerRow: number };
+
+/** Las preguntas, y dónde estaban (para escribir las respuestas en su sitio al exportar). */
+export async function readQuestionnaire(
   bytes: Uint8Array,
   format: QuestionnaireFormat,
-): Promise<{ row: number; text: string }[]> {
-  const sheets = await readSheets(bytes, format);
-  const { sheet, headerRow, column } = findHeader(sheets);
+): Promise<{ questions: { row: number; text: string }[]; layout: QuestionsLayout }> {
+  const sheets = (await readWorkbook(bytes, format)).worksheets.map(rowsOf);
+  const { index, headerRow, column } = findHeader(sheets);
+  const sheet = sheets[index] ?? [];
 
   const questions: { row: number; text: string }[] = [];
   for (let index = headerRow + 1; index < sheet.length; index += 1) {
@@ -43,38 +48,49 @@ export async function parseQuestions(
   if (questions.length > MAX_QUESTIONS) {
     throw new QuestionnaireFileError(`tiene más de ${MAX_QUESTIONS} preguntas`);
   }
-  return questions;
+  return { questions, layout: { sheet: index, headerRow: headerRow + 1 } };
+}
+
+export async function parseQuestions(
+  bytes: Uint8Array,
+  format: QuestionnaireFormat,
+): Promise<{ row: number; text: string }[]> {
+  return (await readQuestionnaire(bytes, format)).questions;
 }
 
 /** La primera hoja con una cabecera "Pregunta" en sus primeras filas; si no, la primera columna. */
-function findHeader(sheets: Sheet[]): { sheet: Sheet; headerRow: number; column: number } {
-  for (const sheet of sheets) {
+function findHeader(sheets: Sheet[]): { index: number; headerRow: number; column: number } {
+  for (const [index, sheet] of sheets.entries()) {
     for (let row = 0; row < Math.min(sheet.length, HEADER_ROWS); row += 1) {
       const column = (sheet[row] ?? []).findIndex((cell) => HEADER.test(cell));
-      if (column >= 0) return { sheet, headerRow: row, column };
+      if (column >= 0) return { index, headerRow: row, column };
     }
   }
-  return { sheet: sheets[0] ?? [], headerRow: -1, column: 0 };
+  return { index: 0, headerRow: -1, column: 0 };
 }
 
-async function readSheets(bytes: Uint8Array, format: QuestionnaireFormat): Promise<Sheet[]> {
+/** El libro del cuestionario, sea Excel o CSV (el CSV, como una hoja). También para exportar. */
+export async function readWorkbook(
+  bytes: Uint8Array,
+  format: QuestionnaireFormat,
+): Promise<ExcelJS.Workbook> {
   const workbook = new ExcelJS.Workbook();
   try {
     if (format === 'xlsx') {
       // exceljs tipa load() con el Buffer de antes de Node 22; en ejecución acepta este.
       type XlsxInput = Parameters<typeof workbook.xlsx.load>[0];
       await workbook.xlsx.load(Buffer.from(bytes) as unknown as XlsxInput);
-      return workbook.worksheets.map(rowsOf);
+    } else {
+      const text = decode(bytes);
+      await workbook.csv.read(Readable.from([text]), {
+        parserOptions: { delimiter: pickDelimiter(text) },
+        map: (value: unknown) => value, // tal cual: sin esto, "#N/A" o "2026-01-31" se transforman
+      });
     }
-    const text = decode(bytes);
-    const sheet = await workbook.csv.read(Readable.from([text]), {
-      parserOptions: { delimiter: pickDelimiter(text) },
-      map: (value: unknown) => value, // tal cual: sin esto, "#N/A" o "2026-01-31" se transforman
-    });
-    return [rowsOf(sheet)];
   } catch {
     throw new QuestionnaireFileError('el archivo no se pudo leer');
   }
+  return workbook;
 }
 
 /** Las filas de una hoja, con el texto de cada celda (los huecos quedan vacíos). */
