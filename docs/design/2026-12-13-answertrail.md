@@ -165,7 +165,7 @@ el authorizer no se ejecuta, así que cada servicio verifica el JWT con su propi
 | `questionnaires` | 1 | cuestionarios, respuestas y exportaciones | `api`, `parser`, `results`, `relay` |
 | `answering` | 1 | el índice en Pinecone y la IA | `indexer`, `answerer` |
 | `notifications` | 1 | webhooks y avisos en vivo | `api`, `sender`, `live` |
-| `emails` | 2 | plantillas, contactos, registro de envíos y bajas | se detalla en su fase |
+| `emails` | 2 | plantillas, contactos, registro de envíos y bajas | `consumer`, `api` (solo la baja) *(fase 2)* |
 | `usage` | 3 | contadores, límites y coste estimado | se detalla en su fase |
 | `billing` | 3 | plan, suscripción y pagos con Stripe | se detalla en su fase |
 | `audit` | 4 | el historial: quién hizo qué y cuándo | se detalla en su fase |
@@ -191,6 +191,7 @@ Terraform en el mismo LocalStack.
 | `documents` | `POST /documents/uploads`, `GET /documents`, `GET /documents/{id}`, `DELETE /documents/{id}` |
 | `questionnaires` | `POST /questionnaires/uploads`, `GET /questionnaires`, `GET /questionnaires/{id}`, `PATCH /questionnaires/{id}/questions/{questionId}`, `POST /questionnaires/{id}/approve`, `POST /questionnaires/{id}/export` |
 | `notifications` | `PUT`, `GET` y `DELETE /webhook`, `POST /webhook/secret`, `GET /webhook/deliveries` *(paso 7)*, `POST /realtime/auth` |
+| `emails` *(fase 2)* | `GET` y `POST /emails/unsubscribe?token=…` (sin sesión: la protege la firma del enlace) |
 
 **Roles** *(mía)*:
 - `admin`: equipo, llaves, webhook y, desde la fase 3, el plan.
@@ -236,7 +237,7 @@ detalle van por query, por ejemplo `/cuestionario?id=q_123`.
 | `QuestionnaireReady` | questionnaires | notifications/live | questionnaireId, respondidas, a revisar | 1 |
 | `QuestionnaireFailed` | questionnaires | notifications/live | questionnaireId, motivo | 1 |
 | `QuestionnaireApproved` | questionnaires | notifications/sender | questionnaireId | 1 |
-| `UserInvited`, `UserJoined`, `UserRemoved` | accounts | emails | usuario, email, rol | 2 |
+| `UserInvited`, `UserJoined`, `UserRemoved` | accounts | emails | usuario, email, rol (*fase 2:* `UserInvited` lleva también caducidad y los nombres de quien invita y de la empresa) | 2 |
 | `QuestionnaireSubmitted` | questionnaires | usage | questionnaireId, número de preguntas | 3 |
 | `QuotaReserved`, `QuotaRejected` | usage | questionnaires | questionnaireId | 3 |
 | `QuotaWarning` | usage | emails, notifications/live | uso, límite | 3 |
@@ -769,7 +770,23 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
   - `GET /webhook` devuelve `{ webhook: null }` si no hay; el secreto solo se ve al crearlo o
     rotarlo.
 
-### Fases 2 a 4
+### `emails` (decidido en la fase 2)
+
+| # | Cuándo | Qué hay que leer | Cómo |
+|---|---|---|---|
+| E1 | `QuestionnaireReady` | ¿quién lo subió y se dio de baja? | `GetItem` `COMPANY#<id>` / `CONTACT#<userId>` |
+| E2 | Cada correo | ¿ya se envió el de este evento? | `PutItem` condicionado `SEND#<eventId>` |
+
+| PK | SK | Datos |
+|---|---|---|
+| `COMPANY#acme` | `CONTACT#u_7` | email, nombre, rol, `unsubscribedAt` si se dio de baja |
+| `COMPANY#acme` | `SEND#<eventId>` | plantilla, destinatario, estado (`SENDING`, `SENT`, `SANDBOX`, `SKIPPED`, `FAILED`), motivo, `messageId`, fecha, `expiresAt` |
+
+- Un contacto se guarda con `UpdateItem`: un `UserJoined` repetido no borra su baja.
+- El registro de envíos caduca a los 90 días (TTL); los contactos, no.
+- Una reserva `SENDING` de más de 2 minutos se retoma (ADR 0012).
+
+### Fases 3 y 4
 
 Pendiente: se diseña al llegar a cada fase.
 
@@ -872,7 +889,7 @@ answertrail/
 │   ├── lambda/              loadConfig(), logger, createNestHandler(), paginación con cursor
 │   └── testing/             solo para tests: eventos falsos y un modelo falso de Gemini
 ├── services/
-│   └── accounts/ documents/ questionnaires/ answering/ notifications/
+│   └── accounts/ documents/ questionnaires/ answering/ notifications/ emails/
 ├── infra/
 │   ├── shared/              API Gateway, bus, bucket de la web, alarmas
 │   └── modules/

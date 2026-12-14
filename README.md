@@ -8,14 +8,15 @@ revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
 Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
 corre en LocalStack.
 
-> **Estado:** fase 1 completa (7 de 7 pasos). Ya funcionan el login con Google, la sesión en
+> **Estado:** fases 1 y 2 completas. Ya funcionan el login con Google, la sesión en
 > cookies, los documentos (subir un PDF, sacar su texto página por página e indexarlo en Pinecone
 > con los embeddings de Gemini) y los cuestionarios: subir un Excel o CSV, leer sus preguntas y
 > responder cada una con la IA, citando documento y página, o dejarla por revisar con el motivo.
 > Con Pusher, la web se pone al día sola mientras tanto. Una persona corrige lo que quedó por
 > revisar, aprueba y descarga el Excel del cliente respondido. Un admin invita a su equipo, crea
 > llaves de API para sus sistemas y registra el webhook de su empresa: al aprobar, su sistema
-> recibe un aviso firmado y se lleva el Excel con su llave. El diseño completo está en
+> recibe un aviso firmado y se lleva el Excel con su llave. Las invitaciones y el aviso de
+> "cuestionario listo" llegan por correo (Brevo). El diseño completo está en
 > [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md), y las decisiones,
 > en [docs/adr](docs/adr).
 
@@ -31,11 +32,14 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
      documentos acaban en "Falló" y las preguntas "Por revisar", con el motivo "la IA no está
      configurada";
    - `PUSHER_APP_ID`, `PUSHER_KEY`, `PUSHER_SECRET` y `PUSHER_CLUSTER` (opcionales; la capa
-     Sandbox de Pusher es gratis): sin ellas, la web se actualiza con "Actualizar".
+     Sandbox de Pusher es gratis): sin ellas, la web se actualiza con "Actualizar";
+   - `BREVO_API_KEY` y `BREVO_SENDER_EMAIL` (opcionales; el plan gratis de Brevo basta): sin
+     ellas, los correos quedan apuntados sin enviarse. En dev van en sandbox.
 2. `npm install`
 3. `npm run up`: levanta LocalStack en el puerto 4566, crea las claves de las sesiones y despliega
-   la infra compartida, `accounts`, `documents`, `answering`, `questionnaires` y `notifications` (y
-   el índice de Pinecone, si hay clave).
+   la infra compartida, `accounts`, `documents`, `answering`, `questionnaires`, `notifications` y
+   `emails` (y el índice de Pinecone, si hay clave). Si tu LocalStack ya tenía personas de antes de
+   la fase 2, `npm run publish-users -- dev` se las da a conocer a `emails`.
 4. Da de alta tu empresa, con el email con el que entrarás en Google:
    `npm run company -- dev <id> "<empresa>" <tu email> "<tu nombre>"`
 5. `npm run web` y abre <http://localhost:3000>. En "Documentos" puedes subir un PDF: pasa a
@@ -50,14 +54,18 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
 
 Los atajos llaman a los scripts de `scripts/`, que es donde está explicado cada paso. Desplegar un
 solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answering`,
-`questionnaires`, `notifications`).
+`questionnaires`, `notifications`, `emails`).
 
 **Comprobar el código:**
 - `npm run check`: formato, lint, tipos, tests, Knip y jscpd.
-- `npm run test:int -- <servicio>` (`accounts`, `documents`, `answering`, `questionnaires` o
-  `notifications`): los tests de integración contra tu LocalStack ya desplegado. Al terminar
-  borran lo que crearon (los cuestionarios de prueba se quedan, en empresas `it-…`: todavía no se
-  pueden borrar).
+- `npm run test:int -- <servicio>` (`accounts`, `documents`, `answering`, `questionnaires`,
+  `notifications` o `emails`): los tests de integración contra tu LocalStack ya desplegado. Al
+  terminar borran lo que crearon, salvo sus empresas `it-…` en `accounts` y sus cuestionarios (que
+  todavía no se pueden borrar).
+- **Correos de verdad:** en dev, Brevo va en sandbox y no entrega. Para ver uno en tu bandeja,
+  despliega `emails` con `TF_VAR_brevo_sandbox=false` (y tus claves en `.env`). Comprueba entonces
+  qué cabecera `List-Unsubscribe` llega (Gmail → "Mostrar original"): Brevo puede añadir la suya
+  (ver ADR 0012).
 
 ## Para el sistema de una empresa
 
@@ -94,6 +102,9 @@ solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answerin
 7. **Aprobar.** Cuando una persona aprueba, `notifications/sender` envía un webhook firmado al
    sistema de la empresa, lo reintenta si no responde y apunta cada intento. El sistema descarga el
    Excel con su llave de API ([acme-webhooks](#repos-relacionados) hace de cliente).
+8. **Correos.** `emails` escucha al equipo (`accounts` publica invitaciones, altas y bajas desde su
+   relay) y los cuestionarios listos, y manda los correos por Brevo, una vez por evento. Los
+   opcionales llevan un enlace de baja firmado.
 
 ## Microservicios
 

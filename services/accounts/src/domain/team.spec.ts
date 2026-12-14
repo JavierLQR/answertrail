@@ -34,6 +34,11 @@ describe('el equipo', () => {
       invitedBy: 'u_1',
       expiresAt,
     });
+    // La invitación guarda los nombres para el correo (los publica el relay en UserInvited).
+    expect(deps.state.invites.get('acme#eva@acme.com')).toMatchObject({
+      invitedByName: 'Ana',
+      companyName: 'Acme',
+    });
     expect(deps.state.emails.get('eva@acme.com')).toEqual({
       kind: 'invite',
       companyId: 'acme',
@@ -149,6 +154,7 @@ describe('el equipo', () => {
       name: 'Gus',
       role: 'admin',
     });
+    deps.state.companies.set('globex', 'Globex');
     await expect(removeMember(otherAdmin, bob.userId, deps)).rejects.toMatchObject({
       status: 404,
       code: 'user-not-found',

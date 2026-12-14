@@ -12,3 +12,6 @@ export const AccountsConfig = z.object({
 
 /** El authorizer solo necesita la clave pública. */
 export const AuthorizerConfig = z.object({ JWT_PUBLIC_KEY_PARAM: z.string() });
+
+/** El relay (el outbox): a qué bus publica. */
+export const RelayConfig = z.object({ EVENT_BUS_NAME: z.string() });

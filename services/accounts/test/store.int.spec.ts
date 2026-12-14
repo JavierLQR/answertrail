@@ -384,6 +384,14 @@ describe('el almacén de accounts', () => {
     await expect(flaky().deleteKey('mu', key.keyId)).resolves.toBe(true);
   });
 
+  it('allUsers: todas las personas de todas las empresas (para publicar las de antes del relay)', async () => {
+    const everyone = await store.allUsers();
+    const emails = everyone.map((user) => user.email);
+    expect(emails).toEqual(expect.arrayContaining(['ana@acme.com', 'dora@delta.com']));
+    // Solo personas: ni invitaciones, ni llaves, ni refresh.
+    expect(everyone.every((user) => user.userId.startsWith('u_'))).toBe(true);
+  });
+
   it('deleteRefresh se puede repetir', async () => {
     await store.saveRefresh('gone', record);
     await store.deleteRefresh('gone');

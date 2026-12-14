@@ -4,7 +4,7 @@ import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it } from 'vitest';
 
-import { createAccountsStore } from './accounts-store';
+import { createAccountsStore, toAccountsChange } from './accounts-store';
 
 /** Un almacén cuyas transacciones se cancelan siempre, con un motivo por operación. */
 const cancelling = (...codes: string[]) =>
@@ -47,5 +47,63 @@ describe('el almacén ante una transacción cancelada', () => {
     await expect(
       cancelling('ConditionalCheckFailed', 'None', 'None').createCompany(company),
     ).rejects.toMatchObject({ status: 409, code: 'company-exists' });
+  });
+});
+
+describe('toAccountsChange: un cambio crudo del stream → la persona o la invitación', () => {
+  it('una invitación nueva, con sus claves ya traducidas', () => {
+    const newImage = {
+      PK: 'COMPANY#acme',
+      SK: 'INVITE#eva@acme.com',
+      type: 'invite',
+      role: 'member',
+      invitedBy: 'u_1',
+      expiresAt: 1_800_000_000,
+      invitedByName: 'Ana',
+      companyName: 'Acme',
+    };
+    expect(toAccountsChange({ eventName: 'INSERT', newImage })).toEqual({
+      kind: 'invite',
+      eventName: 'INSERT',
+      old: undefined,
+      new: {
+        companyId: 'acme',
+        email: 'eva@acme.com',
+        role: 'member',
+        invitedBy: 'u_1',
+        expiresAt: 1_800_000_000,
+        invitedByName: 'Ana',
+        companyName: 'Acme',
+      },
+    });
+  });
+
+  it('una persona que sale: solo trae la imagen de antes', () => {
+    const oldImage = {
+      PK: 'COMPANY#acme',
+      SK: 'USER#u_2',
+      type: 'user',
+      email: 'eva@acme.com',
+      name: 'Eva',
+      role: 'member',
+    };
+    expect(toAccountsChange({ eventName: 'REMOVE', oldImage })).toEqual({
+      kind: 'user',
+      eventName: 'REMOVE',
+      old: { companyId: 'acme', userId: 'u_2', email: 'eva@acme.com', name: 'Eva', role: 'member' },
+      new: undefined,
+    });
+  });
+
+  it('lo demás (la empresa, las fichas de búsqueda, las llaves, los refresh): nada', () => {
+    const refresh = {
+      PK: 'REFRESH#x',
+      SK: 'REFRESH',
+      type: 'refresh',
+      companyId: 'acme',
+      userId: 'u_1',
+      expiresAt: 1,
+    };
+    expect(toAccountsChange({ eventName: 'INSERT', newImage: refresh })).toBeUndefined();
   });
 });

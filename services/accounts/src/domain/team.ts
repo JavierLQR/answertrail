@@ -33,14 +33,17 @@ export async function invite(
   body: InviteBody,
   deps: Deps,
 ): Promise<TeamInvite> {
-  await currentAdmin(principal, deps);
+  const { user: admin, companyName } = await currentAdmin(principal, deps);
   const now = deps.nowSeconds();
+  // Los nombres viajan en UserInvited, para el correo ("Ana te invitó a Acme").
   const record: InviteRecord = {
     companyId: principal.companyId,
     email: body.email,
     role: body.role,
     invitedBy: principal.userId,
     expiresAt: now + INVITE_TTL_SECONDS,
+    invitedByName: admin.name,
+    companyName,
   };
   if (!(await deps.createInvite(record, now))) {
     throw new HttpError(409, 'email-taken', 'Ese email ya tiene cuenta o una invitación pendiente');

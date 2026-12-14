@@ -43,11 +43,15 @@ provider "aws" {
 
   endpoints {
     apigateway = var.localstack_url
+    cloudwatch = var.localstack_url # la alarma de la DLQ del relay
     dynamodb   = var.localstack_url
+    events     = var.localstack_url # el bus al que publica el relay
     iam        = var.localstack_url
     lambda     = var.localstack_url
     logs       = var.localstack_url
     s3         = var.localstack_url
+    sns        = var.localstack_url # el tema de las alarmas
+    sqs        = var.localstack_url # la DLQ del relay
     ssm        = var.localstack_url
     sts        = var.localstack_url
   }

@@ -2,6 +2,7 @@
 // `data`; en EventBridge, su nombre va en DetailType.
 import { z } from 'zod';
 
+import { UserInvited, UserJoined, UserRemoved } from './accounts';
 import {
   DocumentDeleted,
   DocumentFailed,
@@ -22,6 +23,7 @@ import {
   QuestionReceived,
 } from './questionnaires';
 
+export { UserInvited, UserJoined, UserRemoved } from './accounts';
 export {
   DocumentDeleted,
   DocumentFailed,
@@ -71,6 +73,9 @@ export const Events = {
   QuestionnaireReady,
   QuestionnaireApproved,
   QuestionnaireFailed,
+  UserInvited,
+  UserJoined,
+  UserRemoved,
 } as const;
 export type EventType = keyof typeof Events;
 

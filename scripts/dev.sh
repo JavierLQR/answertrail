@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levanta AnswerTrail en tu máquina, de cero o encima de lo que ya hay: LocalStack, las claves JWT,
-# la infra compartida, accounts, documents, answering, questionnaires y notifications. Al final te
-# dice cómo entrar en la web.
+# la infra compartida, accounts, documents, answering, questionnaires, notifications y emails. Al
+# final te dice cómo entrar en la web.
 #   bash scripts/dev.sh        (entorno dev)
 # Usa tu LocalStack (puerto 4566). Si el del importador está en marcha, páralo antes: usan el mismo
 # puerto.
@@ -20,6 +20,7 @@ bash scripts/deploy.sh documents "$ENV"
 bash scripts/deploy.sh answering "$ENV"
 bash scripts/deploy.sh questionnaires "$ENV"
 bash scripts/deploy.sh notifications "$ENV"
+bash scripts/deploy.sh emails "$ENV"
 # El índice de Pinecone (solo si hay PINECONE_API_KEY en .env).
 npm run -s create-index -w services/answering -- "$ENV"
 

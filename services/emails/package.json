@@ -1,0 +1,27 @@
+{
+  "name": "@answertrail/emails",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src --passWithNoTests",
+    "test:int": "vitest run --dir test",
+    "build": "node ../../scripts/build-lambdas.mjs emails"
+  },
+  "dependencies": {
+    "@answertrail/contracts": "*",
+    "@answertrail/lambda": "*",
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-sqs": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0",
+    "@nestjs/common": "^11.2.12",
+    "dynamodb-toolbox": "^2.11.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@answertrail/auth": "*",
+    "@aws-sdk/client-eventbridge": "^3.1189.0",
+    "@aws-sdk/client-ssm": "^3.1189.0"
+  }
+}

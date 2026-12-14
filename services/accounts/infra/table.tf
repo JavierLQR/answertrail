@@ -7,6 +7,11 @@ resource "aws_dynamodb_table" "accounts" {
   hash_key     = "PK"
   range_key    = "SK"
 
+  # Desde la fase 2, el relay publica los cambios del equipo (UserInvited, UserJoined, UserRemoved):
+  # compara el antes y el después de cada cambio, así que necesita las dos imágenes.
+  stream_enabled   = true
+  stream_view_type = "NEW_AND_OLD_IMAGES"
+
   attribute {
     name = "PK"
     type = "S"

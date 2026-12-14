@@ -4,7 +4,9 @@
 import { MemberRole } from '@answertrail/contracts';
 import { HttpError, ifConditionHolds, retryOnConflict } from '@answertrail/lambda';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import type { StreamChange } from '@answertrail/contracts/bus';
 import { Entity } from 'dynamodb-toolbox/entity';
+import { EntityFormatter } from 'dynamodb-toolbox/entity/actions/format';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
 import { GetItemCommand } from 'dynamodb-toolbox/entity/actions/get';
 import { PutItemCommand } from 'dynamodb-toolbox/entity/actions/put';
@@ -17,10 +19,12 @@ import { number } from 'dynamodb-toolbox/schema/number';
 import { string } from 'dynamodb-toolbox/schema/string';
 import { Table } from 'dynamodb-toolbox/table';
 import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
+import { ScanCommand } from 'dynamodb-toolbox/table/actions/scan';
 import { prefix } from 'dynamodb-toolbox/transformers/prefix';
 import { ulid } from 'ulid';
 
 import type {
+  AccountsChange,
   EmailRecord,
   InviteRecord,
   KeyRecord,
@@ -40,15 +44,72 @@ const conditionFailed = (error: unknown, index: number) =>
   isTransactionCancelled(error) &&
   error.CancellationReasons?.[index]?.Code === 'ConditionalCheckFailed';
 
-export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: string) {
-  const table = new Table({
-    name: tableName,
+const accountsTable = (name?: string, documentClient?: DynamoDBDocumentClient) =>
+  new Table({
+    name,
+    documentClient,
     partitionKey: { name: 'PK', type: 'string' },
     sortKey: { name: 'SK', type: 'string' },
-    documentClient: doc,
     // El nombre de la entidad se guarda en "type" (company, user…), como dice el diseño.
     entityAttributeSavedAs: 'type',
   });
+type AccountsTable = ReturnType<typeof accountsTable>;
+
+const userEntity = (table: AccountsTable) =>
+  new Entity({
+    name: 'user',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: pk('COMPANY'),
+      userId: string().key().savedAs('SK').transform(prefix('USER')),
+      email: string(),
+      name: string(),
+      role: role(),
+    }),
+  });
+
+// Los nombres de quien invita y de la empresa, para el correo (desde la fase 2).
+const inviteEntity = (table: AccountsTable) =>
+  new Entity({
+    name: 'invite',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: pk('COMPANY'),
+      email: string().key().savedAs('SK').transform(prefix('INVITE')),
+      role: role(),
+      invitedBy: string(),
+      expiresAt: number(),
+      invitedByName: string().optional(),
+      companyName: string().optional(),
+    }),
+  });
+
+const userImage = userEntity(accountsTable()).build(EntityFormatter);
+const inviteImage = inviteEntity(accountsTable()).build(EntityFormatter);
+
+/** Un cambio crudo del stream → la persona o la invitación, leída con el esquema de la tabla. */
+export function toAccountsChange({
+  eventName,
+  oldImage,
+  newImage,
+}: StreamChange): AccountsChange | undefined {
+  // El atributo `type` lo pone Toolbox: dice de qué entidad es el ítem.
+  const type = (newImage ?? oldImage)?.type;
+  if (type === 'user') {
+    const read = (image?: Record<string, unknown>) => image && userImage.format(image);
+    return { kind: 'user', eventName, old: read(oldImage), new: read(newImage) };
+  }
+  if (type === 'invite') {
+    const read = (image?: Record<string, unknown>) => image && inviteImage.format(image);
+    return { kind: 'invite', eventName, old: read(oldImage), new: read(newImage) };
+  }
+  return undefined;
+}
+
+export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: string) {
+  const table = accountsTable(tableName, doc);
 
   const Company = new Entity({
     name: 'company',
@@ -62,18 +123,7 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
     }),
   });
 
-  const User = new Entity({
-    name: 'user',
-    table,
-    timestamps: false,
-    schema: item({
-      companyId: pk('COMPANY'),
-      userId: string().key().savedAs('SK').transform(prefix('USER')),
-      email: string(),
-      name: string(),
-      role: role(),
-    }),
-  });
+  const User = userEntity(table);
 
   // La de una persona lleva su userId; la de una invitación, no, y caduca con ella (TTL).
   const Email = new Entity({
@@ -90,18 +140,7 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
     }),
   });
 
-  const Invite = new Entity({
-    name: 'invite',
-    table,
-    timestamps: false,
-    schema: item({
-      companyId: pk('COMPANY'),
-      email: string().key().savedAs('SK').transform(prefix('INVITE')),
-      role: role(),
-      invitedBy: string(),
-      expiresAt: number(),
-    }),
-  });
+  const Invite = inviteEntity(table);
 
   const Key = new Entity({
     name: 'key',
@@ -319,6 +358,19 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
           throw error; // un TransactionConflict lo reintenta retryOnConflict
         }
       });
+    },
+
+    /**
+     * Todas las personas de todas las empresas: lo usa scripts/publish-users.sh una vez, para
+     * publicar las que existían antes del relay. Un Scan: no es para el camino de cada petición.
+     */
+    async allUsers(): Promise<UserRecord[]> {
+      const { Items = [] } = await table
+        .build(ScanCommand)
+        .entities(User)
+        .options({ maxPages: Infinity })
+        .send();
+      return Items;
     },
 
     /** A4: las llaves de la empresa. */

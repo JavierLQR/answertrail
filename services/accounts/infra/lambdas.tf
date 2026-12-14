@@ -1,10 +1,19 @@
-# Las dos Lambdas de accounts y su permiso para que el API Gateway compartido las invoque. El API se
-# busca por su nombre: lo crea infra/shared, que se despliega antes.
+# Las Lambdas de accounts: la api y el authorizer (con su permiso para que el API Gateway compartido
+# las invoque) y, desde la fase 2, el relay. El API, el bus y el tema de alarmas los crea
+# infra/shared, que se despliega antes, y aquí se buscan por su nombre.
 
 data "aws_caller_identity" "current" {}
 
 data "aws_api_gateway_rest_api" "main" {
   name = "answertrail-${local.environment}"
+}
+
+data "aws_cloudwatch_event_bus" "main" {
+  name = "answertrail-${local.environment}"
+}
+
+data "aws_sns_topic" "alarms" {
+  name = "answertrail-alarms-${local.environment}"
 }
 
 locals {
@@ -90,4 +99,24 @@ resource "aws_lambda_permission" "authorizer" {
   function_name = module.authorizer.function_name
   principal     = "apigateway.amazonaws.com"
   source_arn    = "${data.aws_api_gateway_rest_api.main.execution_arn}/authorizers/*"
+}
+
+# El outbox de accounts (fase 2): el stream de la tabla → UserInvited, UserJoined y UserRemoved.
+# Los refresh tokens también pasan por el stream, aunque no publican nada: lotes grandes.
+module "relay" {
+  source     = "../../../infra/modules/stream-relay"
+  name       = "answertrail-accounts-relay-${local.environment}"
+  source_dir = "${path.module}/../dist/relay"
+
+  batch_size = 100
+
+  environment = {
+    EVENT_BUS_NAME          = data.aws_cloudwatch_event_bus.main.name
+    POWERTOOLS_SERVICE_NAME = "accounts"
+  }
+
+  event_source    = "answertrail.accounts"
+  stream_arn      = aws_dynamodb_table.accounts.stream_arn
+  bus_arn         = data.aws_cloudwatch_event_bus.main.arn
+  alarm_topic_arn = data.aws_sns_topic.alarms.arn
 }

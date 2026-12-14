@@ -8,13 +8,15 @@
     "test": "vitest run --dir src --passWithNoTests",
     "test:int": "vitest run --dir test",
     "create-company": "tsx scripts/create-company.ts",
-    "build": "node ../../scripts/build-lambdas.mjs accounts"
+    "build": "node ../../scripts/build-lambdas.mjs accounts",
+    "publish-users": "tsx scripts/publish-users.ts"
   },
   "dependencies": {
     "@answertrail/auth": "*",
     "@answertrail/contracts": "*",
     "@answertrail/lambda": "*",
     "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/client-eventbridge": "^3.1189.0",
     "@aws-sdk/lib-dynamodb": "^3.1189.0",
     "@nestjs/common": "^11.2.12",
     "dynamodb-toolbox": "^2.11.2",

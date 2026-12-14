@@ -11,6 +11,11 @@
 # 3. Las de Pusher, si están las cuatro en .env (PUSHER_APP_ID, PUSHER_KEY, PUSHER_SECRET y
 #    PUSHER_CLUSTER): /answertrail/<env>/pusher, un SecureString con { appId, key, secret, cluster }.
 #    También se sobrescriben.
+# 4. Las de Brevo, si están en .env (BREVO_API_KEY y BREVO_SENDER_EMAIL, un remitente verificado en
+#    Brevo): /answertrail/<env>/brevo, un SecureString con { apiKey, senderEmail }. Se sobrescriben.
+# 5. El secreto con que emails firma los enlaces de baja: /answertrail/<env>/emails/unsubscribe-secret
+#    (SecureString, 32 bytes al azar). Si ya existe no se toca: cambiarlo rompería los enlaces de los
+#    correos ya enviados.
 #   bash scripts/secrets.sh dev
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -80,3 +85,32 @@ pusher_keys() {
 }
 
 pusher_keys
+
+# Las dos de Brevo, en un JSON armado por Node desde el entorno (ningún valor en la línea de órdenes).
+brevo_keys() {
+  if [ -z "${BREVO_API_KEY:-}" ] || [ -z "${BREVO_SENDER_EMAIL:-}" ]; then
+    echo "Sin BREVO_API_KEY y BREVO_SENDER_EMAIL en .env: los correos quedarán apuntados sin enviarse"
+    return
+  fi
+  BREVO_API_KEY=$BREVO_API_KEY BREVO_SENDER_EMAIL=$BREVO_SENDER_EMAIL node -e 'const e = process.env;
+      process.stdout.write(JSON.stringify({ apiKey: e.BREVO_API_KEY,
+        senderEmail: e.BREVO_SENDER_EMAIL }))' >"$TMP/brevo.json"
+  aws_local ssm put-parameter --name "/answertrail/$ENV/brevo" --type SecureString --overwrite \
+    --value "file://$TMP/brevo.json" >/dev/null
+  echo "Claves de Brevo guardadas en SSM (/answertrail/$ENV/brevo)"
+}
+
+unsubscribe_secret() {
+  local name=/answertrail/$ENV/emails/unsubscribe-secret
+  if exists "$name"; then
+    echo "El secreto de las bajas de $ENV ya existe"
+    return
+  fi
+  openssl rand -base64 32 | tr -d '\n' >"$TMP/unsubscribe"
+  aws_local ssm put-parameter --name "$name" --type SecureString \
+    --value "file://$TMP/unsubscribe" >/dev/null
+  echo "Secreto de las bajas de $ENV creado en SSM ($name)"
+}
+
+brevo_keys
+unsubscribe_secret

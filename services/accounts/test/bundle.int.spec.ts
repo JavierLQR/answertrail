@@ -18,6 +18,7 @@ beforeAll(() => {
     JWT_PUBLIC_KEY_PARAM: '/no/existe',
     GOOGLE_CLIENT_ID: 'cid',
     COOKIE_SECURE: 'false',
+    EVENT_BUS_NAME: 'no-existe',
     AWS_ENDPOINT_URL: 'http://127.0.0.1:1',
     AWS_REGION: 'us-east-1',
   });
@@ -96,6 +97,20 @@ describe('el bundle de la API de accounts', () => {
     const response = await handler(form, context);
     expect(response.statusCode).toBe(400);
     expect(JSON.parse(response.body)).toMatchObject({ code: 'invalid-body' });
+  });
+});
+
+describe('el bundle del relay de accounts', () => {
+  it('carga y responde a un lote vacío sin fallos', async () => {
+    const relay = createRequire(import.meta.url)('../dist/relay/index.js').handler as (
+      event: unknown,
+    ) => Promise<unknown>;
+    await expect(relay({ Records: [] })).resolves.toEqual({ batchItemFailures: [] });
+  });
+
+  it('no lleva Nest dentro', () => {
+    const bundle = readFileSync(new URL('../dist/relay/index.js', import.meta.url), 'utf8');
+    expect(bundle).not.toContain('NestFactory');
   });
 });
 

@@ -23,7 +23,8 @@
     "knip": "knip",
     "cpd": "jscpd",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run knip && npm run cpd",
-    "prepare": "husky"
+    "prepare": "husky",
+    "publish-users": "bash scripts/publish-users.sh"
   },
   "lint-staged": {
     "*.{ts,tsx,mjs}": [

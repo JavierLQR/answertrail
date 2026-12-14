@@ -27,7 +27,19 @@ export type InviteRecord = {
   role: MemberRole;
   invitedBy: string;
   expiresAt: number;
+  /** Para el correo de la invitación (las de antes de la fase 2 no los tienen). */
+  invitedByName?: string;
+  companyName?: string;
 };
+
+/** Un cambio del stream ya leído con el esquema de la tabla: la ficha de antes y la de después. */
+type Change<K extends string, R> = {
+  kind: K;
+  eventName: 'INSERT' | 'MODIFY' | 'REMOVE';
+  old?: R;
+  new?: R;
+};
+export type AccountsChange = Change<'user', UserRecord> | Change<'invite', InviteRecord>;
 
 /** Una llave de API, sin su secreto: solo su huella (sha256) y su principio para reconocerla. */
 export type KeyRecord = {

@@ -26,8 +26,8 @@ import { TEAM_ERRORS } from '../services/team';
 const ROLES: Record<MemberRole, string> = { admin: 'Admin', member: 'Miembro' };
 
 /**
- * "Equipo": quién está en la empresa, las invitaciones pendientes y el formulario para invitar. La
- * persona invitada entra con Google con ese email (los correos de invitación llegan en la fase 2).
+ * "Equipo": quién está en la empresa, las invitaciones pendientes y el formulario para invitar. A la
+ * persona invitada le llega un correo con el enlace, y entra con Google con ese email.
  */
 export function TeamPage({ currentUserId }: { currentUserId: string }) {
   const team = useTeam();
@@ -183,7 +183,8 @@ function InviteForm({ invite }: { invite: UseMutationResult<TeamInvite, Error, I
         Invitar
       </Button>
       <p className="w-full text-xs text-muted-foreground">
-        La invitación caduca a los 7 días. La persona entra con Google con ese email.
+        Le llega un correo con el enlace. Entra con Google con ese email; la invitación caduca a los
+        7 días.
       </p>
     </form>
   );

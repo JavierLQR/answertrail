@@ -12,6 +12,7 @@ locals {
     questionnaires = { service = "questionnaires", public = false }
     realtime       = { service = "notifications", public = false }
     webhook        = { service = "notifications", public = false }
+    emails         = { service = "emails", public = true } # la baja: se abre desde un correo, sin sesión
   }
 
   # Cada prefijo tiene dos recursos: /<prefijo> y /<prefijo>/{proxy+}, los dos con ANY.

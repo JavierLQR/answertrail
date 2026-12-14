@@ -137,16 +137,15 @@ arrow((870, 630), (928, 630), both=True)
 badge(900, 604, 4)
 arrow((930, 820), (872, 820))
 
-# Las próximas fases, en gris: escucharán el mismo bus
-parts.append('<g opacity="0.55">')
-service(1060, 250, "Próximas fases", [("lambda", "emails\nBrevo · fase 2"),
-                                      ("lambda", "usage\ncuotas · fase 3"),
-                                      ("lambda", "billing\nStripe · fase 3"),
-                                      ("lambda", "audit\nhistorial · fase 4")],
-        "escucharán el mismo bus", w=400)
-parts.append('</g>')
-parts.append(f'<polyline points="970,330 1058,330" fill="none" stroke="{SOFT}" stroke-width="1.5" '
-             f'stroke-dasharray="5 4" marker-end="url(#head)"/>')
+# Las fases 2 a 4 escuchan el mismo bus: emails ya funciona; las de las fases 3 y 4, en gris
+service(1060, 250, "Fases 2 a 4", [("lambda", "emails\nBrevo · fase 2"),
+                                   ("lambda", "usage\ncuotas · fase 3"),
+                                   ("lambda", "billing\nStripe · fase 3"),
+                                   ("lambda", "audit\nhistorial · fase 4")],
+        "escuchan el mismo bus", w=400)
+# Un velo sobre las piezas que aún no están (las tres de la derecha).
+parts.append('<rect x="1162" y="292" width="292" height="112" fill="#fafbfb" opacity="0.6"/>')
+arrow((970, 330), (1058, 330))
 
 # Colas y answering
 arrow((970, 660), (1054, 660))

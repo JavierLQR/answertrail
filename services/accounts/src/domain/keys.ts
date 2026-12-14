@@ -37,7 +37,7 @@ export async function createKey(
   body: CreateKeyBody,
   deps: Deps,
 ): Promise<CreatedApiKey> {
-  const admin = await currentAdmin(principal, deps);
+  const { user: admin } = await currentAdmin(principal, deps);
   const secret = `at_${deps.newToken()}`;
   const key = await deps.createKey({
     companyId: principal.companyId,

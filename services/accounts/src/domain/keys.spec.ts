@@ -19,6 +19,7 @@ function deps() {
     name: 'Gus',
     role: 'admin',
   });
+  d.state.companies.set('globex', 'Globex');
   return d;
 }
 
