@@ -231,6 +231,33 @@ describe('el almacén de documents', () => {
     await expect(store.getDocument(ref(document))).resolves.toBeUndefined();
   });
 
+  it('countDocuments cuenta los de la empresa en cualquier estado (y no su ficha de límites)', async () => {
+    await store.saveDocumentLimit('cuenta', 50, '2026-12-13T10:00:00.000Z');
+    for (const status of ['PENDING', 'READY', 'FAILED'] as const) {
+      await store.createDocument(aDocument({ companyId: 'cuenta', status }));
+    }
+    await store.createDocument(aDocument({ companyId: 'otra' }));
+    await expect(store.countDocuments('cuenta')).resolves.toBe(3);
+    await expect(store.countDocuments('nadie')).resolves.toBe(0);
+  });
+
+  it('el límite: sin PlanChanged, el de free; null es sin límite; uno más viejo no pisa', async () => {
+    await expect(store.getDocumentLimit('limites')).resolves.toBe(5);
+    await expect(
+      store.saveDocumentLimit('limites', null, '2026-12-13T11:00:00.000Z'),
+    ).resolves.toBe(true);
+    await expect(store.getDocumentLimit('limites')).resolves.toBeNull();
+    // El reintento de un cambio anterior llega tarde: no cuenta.
+    await expect(store.saveDocumentLimit('limites', 5, '2026-12-13T10:00:00.000Z')).resolves.toBe(
+      false,
+    );
+    await expect(store.getDocumentLimit('limites')).resolves.toBeNull();
+    await expect(store.saveDocumentLimit('limites', 50, '2026-12-13T12:00:00.000Z')).resolves.toBe(
+      true,
+    );
+    await expect(store.getDocumentLimit('limites')).resolves.toBe(50);
+  });
+
   it('removeDocument: true la primera vez, false la segunda', async () => {
     const document = aDocument();
     await store.createDocument(document);

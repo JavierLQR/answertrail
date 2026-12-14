@@ -45,6 +45,55 @@ describe('questionnaireEvents', () => {
     );
   });
 
+  it('una pregunta retenida (HELD) no sale; sale a responderse al pasar a PENDING (hay cupo)', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'question',
+        eventName: 'INSERT',
+        new: question({ status: 'HELD' }),
+      }),
+    ).toEqual([]);
+    expect(
+      questionnaireEvents({
+        kind: 'question',
+        eventName: 'MODIFY',
+        old: question({ status: 'HELD' }),
+        new: question(),
+      }).map((event) => event.type),
+    ).toEqual(['QuestionReceived']);
+  });
+
+  it('a SUBMITTED (leído, o reintentado tras quedarse sin cupo): QuestionnaireSubmitted', () => {
+    for (const from of ['PARSING', 'NO_QUOTA'] as const) {
+      expect(
+        questionnaireEvents({
+          kind: 'questionnaire',
+          eventName: 'MODIFY',
+          old: header({ status: from, total: 12 }),
+          new: header({ status: 'SUBMITTED', total: 12 }),
+        }),
+        from,
+      ).toEqual([
+        {
+          ...envelope,
+          type: 'QuestionnaireSubmitted',
+          data: { questionnaireId: id, questions: 12 },
+        },
+      ]);
+    }
+  });
+
+  it('de SUBMITTED a NO_QUOTA: QuestionnaireOutOfQuota (la web enseña "sin cupo")', () => {
+    expect(
+      questionnaireEvents({
+        kind: 'questionnaire',
+        eventName: 'MODIFY',
+        old: header({ status: 'SUBMITTED', total: 12 }),
+        new: header({ status: 'NO_QUOTA', total: 12 }),
+      }),
+    ).toEqual([{ ...envelope, type: 'QuestionnaireOutOfQuota', data: { questionnaireId: id } }]);
+  });
+
   it('una pregunta que cambia (su respuesta): nada', () => {
     expect(
       questionnaireEvents({

@@ -53,6 +53,7 @@ const questionnaireSchema = item({
   done: number(),
   toReview: number(),
   failureReason: string().optional(),
+  quotaAvailable: number().optional(),
   uploadedBy: string(),
   correlationId: string(),
   createdAt: string(),
@@ -125,6 +126,18 @@ export function createQuestionnairesStore(
   const Questionnaire = questionnaireEntity(table);
   const Question = questionEntity(table);
 
+  /** Todas las preguntas, en el orden de la hoja. */
+  const getQuestions = async (id: string, options?: { consistent?: boolean }) => {
+    const { Items = [] } = await table
+      .build(QueryCommand)
+      .entities(Question)
+      .query({ partition: `QNR#${id}`, range: { beginsWith: 'Q#' } })
+      // 500 preguntas con respuesta pueden pasar de 1 MB: todas las páginas.
+      .options({ maxPages: Number.POSITIVE_INFINITY, consistent: options?.consistent })
+      .send();
+    return Items;
+  };
+
   return {
     async createQuestionnaire(record) {
       await Questionnaire.build(PutItemCommand).item(record).send();
@@ -164,16 +177,7 @@ export function createQuestionnairesStore(
       );
     },
 
-    async getQuestions(id, options) {
-      const { Items = [] } = await table
-        .build(QueryCommand)
-        .entities(Question)
-        .query({ partition: `QNR#${id}`, range: { beginsWith: 'Q#' } })
-        // 500 preguntas con respuesta pueden pasar de 1 MB: todas las páginas.
-        .options({ maxPages: Number.POSITIVE_INFINITY, consistent: options?.consistent })
-        .send();
-      return Items;
-    },
+    getQuestions: (id, options) => getQuestions(id, options),
 
     async claimQuestionnaire(ref) {
       try {
@@ -192,8 +196,8 @@ export function createQuestionnairesStore(
     },
 
     async saveQuestions(questionnaire, questions) {
-      // Cada una solo si no existe: un reintento de S3 llega cuando ya hay respuestas, y BatchWrite
-      // (que no admite condiciones) las devolvería a PENDING. De 25 en 25, en paralelo.
+      // Retenidas (HELD) hasta que haya cupo. Cada una solo si no existe: un reintento de S3 no
+      // debe devolver a HELD las que ya salieron (BatchWrite no admite condiciones). De 25 en 25.
       for (let start = 0; start < questions.length; start += 25) {
         await Promise.all(
           questions.slice(start, start + 25).map((question, i) =>
@@ -207,7 +211,7 @@ export function createQuestionnairesStore(
                   uploadedBy: questionnaire.uploadedBy,
                   row: question.row,
                   text: question.text,
-                  status: 'PENDING',
+                  status: 'HELD',
                 })
                 .options({ condition: { attr: 'questionId', exists: false } })
                 .send(),
@@ -217,13 +221,78 @@ export function createQuestionnairesStore(
       }
     },
 
-    startAnswering(ref, total, layout) {
+    submitQuestionnaire(ref, total, layout) {
       return ifConditionHolds(
         Questionnaire.build(UpdateItemCommand)
-          .item({ ...ref, status: 'ANSWERING', total, ...layout })
+          .item({ ...ref, status: 'SUBMITTED', total, ...layout })
           .options({ condition: { attr: 'status', eq: 'PARSING' } })
           .send(),
       );
+    },
+
+    startAnswering(ref) {
+      return ifConditionHolds(
+        Questionnaire.build(UpdateItemCommand)
+          .item({ ...ref, status: 'ANSWERING' })
+          .options({ condition: { attr: 'status', eq: 'SUBMITTED' } })
+          .send(),
+      );
+    },
+
+    async releaseQuestions(ref) {
+      // Una a una, condicionada a seguir retenida y a ser de esa empresa (la clave de la pregunta no
+      // la lleva): repetirlo no hace nada. De 25 en 25, en paralelo.
+      const held = (await getQuestions(ref.questionnaireId, { consistent: true })).filter(
+        (question) => question.status === 'HELD' && question.companyId === ref.companyId,
+      );
+      let released = 0;
+      for (let start = 0; start < held.length; start += 25) {
+        const results = await Promise.all(
+          held.slice(start, start + 25).map((question) =>
+            ifConditionHolds(
+              Question.build(UpdateItemCommand)
+                .item({
+                  questionnaireId: ref.questionnaireId,
+                  questionId: question.questionId,
+                  status: 'PENDING',
+                })
+                .options({
+                  condition: {
+                    and: [
+                      { attr: 'status', eq: 'HELD' },
+                      { attr: 'companyId', eq: ref.companyId },
+                    ],
+                  },
+                })
+                .send(),
+            ),
+          ),
+        );
+        released += results.filter(Boolean).length;
+      }
+      return released;
+    },
+
+    blockQuestionnaire(ref, available) {
+      return ifConditionHolds(
+        Questionnaire.build(UpdateItemCommand)
+          .item({ ...ref, status: 'NO_QUOTA', quotaAvailable: available })
+          .options({ condition: { attr: 'status', eq: 'SUBMITTED' } })
+          .send(),
+      );
+    },
+
+    async resubmitQuestionnaire(ref) {
+      try {
+        const { Attributes } = await Questionnaire.build(UpdateItemCommand)
+          .item({ ...ref, status: 'SUBMITTED' })
+          .options({ condition: { attr: 'status', eq: 'NO_QUOTA' }, returnValues: 'ALL_NEW' })
+          .send();
+        return Attributes as QuestionnaireRecord | undefined;
+      } catch (error) {
+        if (isConditionFailure(error)) return undefined;
+        throw error;
+      }
     },
 
     failQuestionnaire(ref, reason) {

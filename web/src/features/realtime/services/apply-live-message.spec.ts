@@ -12,6 +12,7 @@ import {
   liveProgressKey,
   QUESTIONNAIRES_KEY,
   questionnaireKey,
+  USAGE_KEY,
 } from '@/lib/query-keys';
 
 import { handleLiveData } from './apply-live-message';
@@ -171,6 +172,30 @@ describe('handleLiveData (un aviso de Pusher → la caché de TanStack Query)', 
     ).toEqual([questionnaireKey(QNR)]);
     expect(listed(c)).toMatchObject({ status: 'READY', toReview: 1 });
     expect(detail(c).questionnaire).toMatchObject({ status: 'READY', toReview: 1 });
+  });
+
+  it('el uso del mes pasó del 80 %: vuelve a pedir el uso (la página del plan lo enseña)', () => {
+    expect(handleLiveData(client(), { kind: 'usage', used: 40, limit: 50 })).toEqual([USAGE_KEY]);
+  });
+
+  it('leído → esperando cupo → sin cupo → (reintento) esperando cupo, en la lista y en su página', () => {
+    const c = client();
+    const parsing = { ...header, status: 'PARSING' as const };
+    c.setQueryData(QUESTIONNAIRES_KEY, pages([parsing]));
+    c.setQueryData<QuestionnaireDetail>(questionnaireKey(QNR), {
+      questionnaire: parsing,
+      questions: [],
+    });
+    const status = (s: 'SUBMITTED' | 'NO_QUOTA') =>
+      handleLiveData(c, { kind: 'questionnaire', questionnaireId: QNR, status: s });
+    status('SUBMITTED');
+    expect(listed(c)).toMatchObject({ status: 'SUBMITTED' });
+    status('NO_QUOTA');
+    expect(listed(c)).toMatchObject({ status: 'NO_QUOTA' });
+    expect(detail(c).questionnaire).toMatchObject({ status: 'NO_QUOTA' });
+    // Mismo rango: tras reintentar, el último aviso manda.
+    status('SUBMITTED');
+    expect(detail(c).questionnaire).toMatchObject({ status: 'SUBMITTED' });
   });
 
   it('un aviso que no cumple el contrato (u otra versión) se ignora', () => {

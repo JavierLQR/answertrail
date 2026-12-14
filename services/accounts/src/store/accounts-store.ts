@@ -1,7 +1,7 @@
 // La tabla de accounts: el único sitio que conoce las claves (PK/SK) y DynamoDB. Cada tipo de ficha es
 // una entidad de DynamoDB-Toolbox con su esquema: valida lo que se escribe y tipa lo que se lee.
 // Diseño completo en docs/design (Modelo de datos · accounts).
-import { MemberRole } from '@answertrail/contracts';
+import { MemberRole, PLANS } from '@answertrail/contracts';
 import { HttpError, ifConditionHolds, retryOnConflict } from '@answertrail/lambda';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { StreamChange } from '@answertrail/contracts/bus';
@@ -125,6 +125,20 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
 
   const User = userEntity(table);
 
+  // El límite de personas del plan (de PlanChanged): sin límite es sin atributo; `planAt` es el
+  // occurredAt del cambio que lo puso.
+  const Limits = new Entity({
+    name: 'limits',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: pk('COMPANY'),
+      sk: fixedSk('LIMITS'),
+      seatsLimit: number().optional(),
+      planAt: string(),
+    }),
+  });
+
   // La de una persona lleva su userId; la de una invitación, no, y caduca con ella (TTL).
   const Email = new Entity({
     name: 'email',
@@ -208,6 +222,27 @@ export function createAccountsStore(doc: DynamoDBDocumentClient, tableName: stri
     },
 
     /** A2: las personas y las invitaciones de la empresa, en una sola consulta. */
+    async getSeatLimit(companyId: string): Promise<number | null> {
+      const { Item } = await Limits.build(GetItemCommand).key({ companyId }).send();
+      return Item ? (Item.seatsLimit ?? null) : PLANS.free.seats;
+    },
+
+    /** Guarda el límite de un PlanChanged, salvo que ya haya uno más nuevo. false si no. */
+    saveSeatLimit: (companyId: string, limit: number | null, planAt: string) =>
+      ifConditionHolds(
+        Limits.build(PutItemCommand)
+          .item({ companyId, seatsLimit: limit ?? undefined, planAt })
+          .options({
+            condition: {
+              or: [
+                { attr: 'planAt', exists: false },
+                { attr: 'planAt', lte: planAt },
+              ],
+            },
+          })
+          .send(),
+      ),
+
     async listTeam(companyId: string) {
       const { Items = [] } = await table
         .build(QueryCommand)

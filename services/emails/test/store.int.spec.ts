@@ -135,4 +135,35 @@ describe('el almacén de emails', () => {
       reason: 'no-key',
     });
   });
+
+  it('los admins de una empresa: sin miembros, sin quitados y sin los de otra empresa', async () => {
+    const contact = (companyId: string, userId: string, role: 'admin' | 'member') => ({
+      companyId,
+      userId,
+      email: `${userId}@${companyId}.com`,
+      name: userId,
+      role,
+    });
+    await store.saveContact(contact('omega', 'u_1', 'admin'));
+    await store.saveContact(contact('omega', 'u_2', 'member'));
+    await store.saveContact(contact('omega', 'u_3', 'admin'));
+    await store.saveContact(contact('omega', 'u_4', 'admin'));
+    await store.removeContact('omega', 'u_4', '2026-12-13T10:00:00.000Z');
+    await store.saveContact(contact('sigma', 'u_5', 'admin'));
+    await store.claimSend({ ...sending('ev_9'), companyId: 'omega' }, '2026-12-13T09:58:00.000Z');
+    const admins = await store.listAdmins('omega');
+    expect(admins.map((admin) => admin.userId)).toEqual(['u_1', 'u_3']);
+    expect(admins[0]).toEqual(contact('omega', 'u_1', 'admin'));
+  });
+
+  it('un envío de un aviso del plan guarda su plantilla (a cada admin, con su id)', async () => {
+    await store.claimSend(
+      { ...sending('ev_10:u_1'), template: 'trial-ending' },
+      '2026-12-13T09:58:00.000Z',
+    );
+    expect(await raw('COMPANY#acme', 'SEND#ev_10:u_1')).toMatchObject({
+      template: 'trial-ending',
+      status: 'SENDING',
+    });
+  });
 });

@@ -12,6 +12,21 @@ export const QuestionnaireParsed = z.object({
   total: z.number().int().positive(),
 });
 
+/**
+ * Se leyeron sus preguntas y espera cupo (fase 3): usage lo reserva y contesta con QuotaReserved o
+ * QuotaRejected.
+ */
+export const QuestionnaireSubmitted = z.object({
+  questionnaireId: QuestionnaireId,
+  questions: z.number().int().positive(),
+});
+
+/**
+ * Se quedó sin cupo (fase 3): la web enseña "sin cupo" y ofrece el paquete. Lo publica
+ * questionnaires al guardarlo, así quien lo lea después ya lo ve.
+ */
+export const QuestionnaireOutOfQuota = z.object({ questionnaireId: QuestionnaireId });
+
 /** Una pregunta por responder (una por evento): la recoge el answerer. */
 export const QuestionReceived = z.object({
   questionnaireId: QuestionnaireId,

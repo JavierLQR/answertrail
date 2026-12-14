@@ -14,7 +14,10 @@ export type LiveEvent =
   | ReceivedEvent<'QuestionDelayed'>
   | ReceivedEvent<'QuestionnaireReady'>
   | ReceivedEvent<'QuestionnaireApproved'>
-  | ReceivedEvent<'QuestionnaireFailed'>;
+  | ReceivedEvent<'QuestionnaireFailed'>
+  | ReceivedEvent<'QuestionnaireSubmitted'>
+  | ReceivedEvent<'QuestionnaireOutOfQuota'>
+  | ReceivedEvent<'QuotaWarning'>;
 
 export interface LiveDeps {
   /** Manda el aviso; si Pusher no está o no lo acepta, lo descarta (los avisos en vivo caducan). */
@@ -72,6 +75,21 @@ export function toLiveMessage(event: LiveEvent): LiveMessage {
       const { questionnaireId, reason } = event.data;
       return { kind: 'questionnaire', questionnaireId, status: 'FAILED', reason: short(reason) };
     }
+    // La saga del cupo (fase 3): esperando cupo, o sin él.
+    case 'QuestionnaireSubmitted':
+      return {
+        kind: 'questionnaire',
+        questionnaireId: event.data.questionnaireId,
+        status: 'SUBMITTED',
+      };
+    case 'QuestionnaireOutOfQuota':
+      return {
+        kind: 'questionnaire',
+        questionnaireId: event.data.questionnaireId,
+        status: 'NO_QUOTA',
+      };
+    case 'QuotaWarning':
+      return { kind: 'usage', used: event.data.used, limit: event.data.limit };
   }
 }
 

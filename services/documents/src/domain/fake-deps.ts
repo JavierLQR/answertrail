@@ -1,11 +1,12 @@
 // Dependencias de mentira para los tests de la lógica: la tabla y S3 en memoria, con las mismas
 // reglas que el almacén de verdad (el orden de la lista, el cursor y las condiciones).
-import type { DocumentText } from '@answertrail/contracts';
+import { type DocumentText, PLANS } from '@answertrail/contracts';
 
 import type {
   DocumentRecord,
   DocumentRef,
   DocumentsDeps,
+  DocumentsStore,
   ExtractorDeps,
   IndexedDeps,
 } from './types';
@@ -17,6 +18,7 @@ export function fakeDeps() {
   const files = new Map<string, Uint8Array | DocumentText>();
   const presigned: { key: string; size: number }[] = [];
   const removedFiles: string[][] = [];
+  const limits = new Map<string, { limit: number | null; planAt: string }>();
   let counter = 0;
 
   /** Cambia el estado solo si el documento está en uno de `from`, como la condición del almacén. */
@@ -28,7 +30,10 @@ export function fakeDeps() {
     return { ...next };
   };
 
-  const deps: DocumentsDeps & ExtractorDeps & IndexedDeps = {
+  const deps: DocumentsDeps &
+    ExtractorDeps &
+    IndexedDeps &
+    Pick<DocumentsStore, 'saveDocumentLimit'> = {
     async createDocument(record) {
       documents.set(key(record), { ...record });
     },
@@ -45,6 +50,19 @@ export function fakeDeps() {
     },
     async removeDocument(ref) {
       return documents.delete(key(ref));
+    },
+    async countDocuments(companyId) {
+      return [...documents.values()].filter((d) => d.companyId === companyId).length;
+    },
+    async getDocumentLimit(companyId) {
+      const saved = limits.get(companyId);
+      return saved ? saved.limit : PLANS.free.documents;
+    },
+    async saveDocumentLimit(companyId, limit, planAt) {
+      const saved = limits.get(companyId);
+      if (saved && saved.planAt > planAt) return false;
+      limits.set(companyId, { limit, planAt });
+      return true;
     },
     async presignUpload(fileKey, size) {
       presigned.push({ key: fileKey, size });

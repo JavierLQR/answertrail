@@ -26,6 +26,8 @@ export type QuestionnaireRecord = QuestionnaireRef & {
   expiresAt?: number;
   approvedBy?: string;
   approvedAt?: string;
+  /** Cuántas preguntas quedaban cuando se quedó sin cupo (NO_QUOTA): la web dice cuántas faltan. */
+  quotaAvailable?: number;
   /** Dónde estaban las preguntas (para exportar): la hoja, desde 0, y la fila de la cabecera, desde 1. */
   sheet?: number;
   headerRow?: number;
@@ -78,17 +80,28 @@ export interface QuestionnairesStore {
   ): Promise<QuestionRecord[]>;
   /** PENDING o PARSING → PARSING, sin caducidad. undefined si no estaba en esos estados. */
   claimQuestionnaire(ref: QuestionnaireRef): Promise<QuestionnaireRecord | undefined>;
-  /** Guarda las preguntas en PENDING (Q#0001…); las que ya existen no se tocan. */
+  /**
+   * Guarda las preguntas retenidas (HELD, Q#0001…) hasta que haya cupo; las que ya existen no se
+   * tocan.
+   */
   saveQuestions(
     questionnaire: QuestionnaireRecord,
     questions: { row: number; text: string }[],
   ): Promise<void>;
-  /** PARSING → ANSWERING con su total, y dónde estaban las preguntas. */
-  startAnswering(
+  /** PARSING → SUBMITTED (espera cupo) con su total, y dónde estaban las preguntas. */
+  submitQuestionnaire(
     ref: QuestionnaireRef,
     total: number,
     layout?: { sheet: number; headerRow: number },
   ): Promise<boolean>;
+  /** SUBMITTED → ANSWERING: hay cupo. */
+  startAnswering(ref: QuestionnaireRef): Promise<boolean>;
+  /** Sus preguntas HELD → PENDING (salen a responderse). Las demás no se tocan. Cuántas soltó. */
+  releaseQuestions(ref: QuestionnaireRef): Promise<number>;
+  /** SUBMITTED → NO_QUOTA: no hubo cupo; apunta cuántas quedaban. */
+  blockQuestionnaire(ref: QuestionnaireRef, available: number): Promise<boolean>;
+  /** NO_QUOTA → SUBMITTED (reintentar tras comprar el paquete). La cabecera nueva, o undefined. */
+  resubmitQuestionnaire(ref: QuestionnaireRef): Promise<QuestionnaireRecord | undefined>;
   /** PENDING o PARSING → FAILED con su motivo. */
   failQuestionnaire(ref: QuestionnaireRef, reason: string): Promise<boolean>;
   /** La respuesta y el contador, en una transacción. false si ya tenía resultado o no es de esa empresa. */
@@ -143,11 +156,17 @@ export type ParserDeps = Pick<
   QuestionnairesStore,
   | 'claimQuestionnaire'
   | 'saveQuestions'
-  | 'startAnswering'
+  | 'submitQuestionnaire'
   | 'failQuestionnaire'
   | 'markReadyIfDone'
 > &
   Pick<QuestionnaireFiles, 'readFile'>;
+
+/** Lo que necesita `quota` (la saga): leer la cabecera, empezar, soltar o bloquear. */
+export type QuotaDeps = Pick<
+  QuestionnairesStore,
+  'getQuestionnaire' | 'startAnswering' | 'releaseQuestions' | 'blockQuestionnaire'
+>;
 
 /** Un cambio del stream, ya con su ítem leído: o la cabecera, o una pregunta. */
 type Change<Kind, T> = { kind: Kind; eventName: 'INSERT' | 'MODIFY' | 'REMOVE'; old?: T; new?: T };

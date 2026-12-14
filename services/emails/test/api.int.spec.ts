@@ -13,6 +13,7 @@ import {
   DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
+  PutCommand,
   QueryCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -137,6 +138,18 @@ beforeAll(async () => {
   )
     .toString()
     .trim();
+  // Sin límite de personas (lo que dejaría el PlanChanged de Enterprise): en free no se invita.
+  await doc.send(
+    new PutCommand({
+      TableName: `answertrail-accounts-${env}`,
+      Item: {
+        PK: `COMPANY#${companyId}`,
+        SK: 'LIMITS',
+        type: 'limits',
+        planAt: new Date().toISOString(),
+      },
+    }),
+  );
   const sign = createAccessTokenSigner(await parameter(`/answertrail/${env}/jwt/private-key`));
   session = await sign({ userId: adminId, companyId, role: 'admin' });
 }, 60_000);

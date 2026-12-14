@@ -1,6 +1,7 @@
 // El consumer de emails: guarda los contactos (UserJoined, UserRemoved) y envía los correos
-// (UserInvited, QuestionnaireReady). Cada correo sale una sola vez por evento aunque el evento
-// llegue repetido: se reserva antes de enviarlo (SEND#<eventId>), se manda con una clave de
+// (UserInvited, QuestionnaireReady y, desde la fase 3, los avisos del plan a cada admin). Cada
+// correo sale una sola vez aunque el evento llegue repetido: se reserva antes de enviarlo
+// (SEND#<eventId>, o SEND#<eventId>:<userId> si va a varios), se manda con una clave de
 // idempotencia fija (Brevo no repite uno ya aceptado) y se apunta cómo acabó.
 import { createHash } from 'node:crypto';
 import type { ReceivedEvent } from '@answertrail/contracts';
@@ -8,6 +9,7 @@ import type { Delivery } from '@answertrail/contracts/bus';
 
 import { invitationEmail } from '../templates/invitation';
 import type { Email } from '../templates/layout';
+import { paymentFailedEmail, quotaWarningEmail, trialEndingEmail } from '../templates/plan';
 import { questionnaireReadyEmail } from '../templates/questionnaire-ready';
 import {
   type Contact,
@@ -17,14 +19,26 @@ import {
   type SendResult,
 } from './types';
 
+type PlanEvent =
+  ReceivedEvent<'TrialWillEnd'> | ReceivedEvent<'PaymentFailed'> | ReceivedEvent<'QuotaWarning'>;
+
 export type EmailsEvent =
   | ReceivedEvent<'UserInvited'>
   | ReceivedEvent<'UserJoined'>
   | ReceivedEvent<'UserRemoved'>
-  | ReceivedEvent<'QuestionnaireReady'>;
+  | ReceivedEvent<'QuestionnaireReady'>
+  | PlanEvent;
 
 type Attempt = Pick<Delivery, 'retryIn' | 'receiveCount'>;
 type Template = SendRecord['template'];
+/** De qué es un correo: la empresa y el evento (o el evento y su destinatario, si va a varios). */
+type SendRef = { companyId: string; eventId: string };
+
+const PLAN_TEMPLATES = {
+  TrialWillEnd: 'trial-ending',
+  PaymentFailed: 'payment-failed',
+  QuotaWarning: 'quota-warning',
+} as const satisfies Record<PlanEvent['type'], Template>;
 
 /** El registro de envíos se borra solo a los 90 días (TTL). */
 const SEND_TTL_SECONDS = 90 * 24 * 3600;
@@ -105,12 +119,53 @@ export async function handleEvent(
         deps,
       );
     }
+    case 'TrialWillEnd':
+    case 'PaymentFailed':
+    case 'QuotaWarning':
+      return toAdmins(event, delivery, deps);
   }
+}
+
+/**
+ * Los avisos del plan, a cada admin: cada correo con su reserva y su clave (por el evento y la
+ * persona), así un reintento no le reenvía el correo a quien ya lo recibió.
+ */
+async function toAdmins(event: PlanEvent, delivery: Attempt, deps: EmailsDeps): Promise<string> {
+  const template = PLAN_TEMPLATES[event.type];
+  const admins = await deps.listAdmins(event.companyId);
+  if (admins.length === 0) {
+    // Los UserJoined de los admins pueden venir detrás (otra cola, otro orden): se espera una vez.
+    if (delivery.receiveCount === 1) {
+      await delivery.retryIn(CONTACT_WAIT_SECONDS);
+      throw new Error('Se esperan los UserJoined de los admins');
+    }
+    return skipOnce(event, template, '', 'no-contact', delivery, deps);
+  }
+  const planUrl = `${deps.webUrl}/settings/plan`;
+  const outcomes: string[] = [];
+  for (const contact of admins) {
+    const send = { companyId: event.companyId, eventId: `${event.eventId}:${contact.userId}` };
+    const to = { email: contact.email, name: contact.name };
+    const { name } = contact;
+    if (event.type === 'QuotaWarning') {
+      const unsubscribeUrl = await deps.unsubscribeUrl(event.companyId, contact.userId);
+      const message = quotaWarningEmail({ name, ...event.data, planUrl, unsubscribeUrl });
+      const optional = { contact, unsubscribeUrl };
+      outcomes.push(await deliver(send, template, to, message, optional, delivery, deps));
+      continue;
+    }
+    const message =
+      event.type === 'TrialWillEnd'
+        ? trialEndingEmail({ name, ...event.data, planUrl })
+        : paymentFailedEmail({ name, ...event.data, planUrl });
+    outcomes.push(await deliver(send, template, to, message, undefined, delivery, deps));
+  }
+  return outcomes.join(',');
 }
 
 /** La reserva del correo de este evento; `busy` espera un minuto y se reintenta. */
 async function claim(
-  event: EmailsEvent,
+  event: SendRef,
   template: Template,
   to: string,
   delivery: Attempt,
@@ -136,7 +191,7 @@ async function claim(
 }
 
 async function deliver(
-  event: EmailsEvent,
+  event: SendRef,
   template: Template,
   to: { email: string; name?: string },
   message: Email,
@@ -177,7 +232,7 @@ async function deliver(
 
 /** Un correo que no sale (caducado, sin contacto o dado de baja): también queda apuntado, una vez. */
 async function skipOnce(
-  event: EmailsEvent,
+  event: SendRef,
   template: Template,
   to: string,
   reason: string,

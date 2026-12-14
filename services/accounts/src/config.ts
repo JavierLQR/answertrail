@@ -15,3 +15,10 @@ export const AuthorizerConfig = z.object({ JWT_PUBLIC_KEY_PARAM: z.string() });
 
 /** El relay (el outbox): a qué bus publica. */
 export const RelayConfig = z.object({ EVENT_BUS_NAME: z.string() });
+
+/** accounts/limits: la tabla y su cola (los PlanChanged de billing). */
+export const LimitsConfig = z.object({
+  TABLE_NAME: z.string(),
+  QUEUE_URL: z.string(),
+  DLQ_URL: z.string(),
+});

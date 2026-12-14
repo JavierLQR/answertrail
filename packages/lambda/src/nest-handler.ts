@@ -15,9 +15,13 @@ type ApiHandler = Handler<APIGatewayProxyEvent, APIGatewayProxyResult>;
 /**
  * Convierte un módulo de Nest en el handler de una Lambda detrás de API Gateway. Nest arranca una
  * sola vez por contenedor y se reutiliza mientras el contenedor siga vivo. Uso, en el handler de
- * cada servicio: `export const handler = createNestHandler(AppModule)`.
+ * cada servicio: `export const handler = createNestHandler(AppModule)`. Con `rawBody`, cada
+ * petición lleva también su cuerpo tal cual llegó (`request.rawBody`), para comprobar una firma.
  */
-export function createNestHandler(module: Type<unknown>): ApiHandler {
+export function createNestHandler(
+  module: Type<unknown>,
+  options: { rawBody?: boolean } = {},
+): ApiHandler {
   let server: ApiHandler | undefined;
   return async (event, context) => {
     if (!server) {
@@ -26,6 +30,7 @@ export function createNestHandler(module: Type<unknown>): ApiHandler {
       const app = await NestFactory.create<NestExpressApplication>(module, {
         logger: ['error', 'warn'],
         bodyParser: false,
+        rawBody: options.rawBody,
       });
       app.useBodyParser('json');
       app.useGlobalFilters(new HttpExceptionFilter());

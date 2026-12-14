@@ -1,5 +1,6 @@
-// La Lambda `consumer` de emails: su cola le trae los eventos del equipo (accounts) y los
-// cuestionarios listos; guarda los contactos y envía los correos por Brevo.
+// La Lambda `consumer` de emails: su cola le trae los eventos del equipo (accounts), los
+// cuestionarios listos y los avisos del plan (billing y usage); guarda los contactos y envía los
+// correos por Brevo.
 import { onEvent } from '@answertrail/contracts/bus';
 import {
   awsClientConfig,
@@ -62,6 +63,14 @@ async function handle(event: EmailsEvent, delivery: Parameters<typeof handleEven
 }
 
 export const handler = onEvent(
-  { UserInvited: handle, UserJoined: handle, UserRemoved: handle, QuestionnaireReady: handle },
+  {
+    UserInvited: handle,
+    UserJoined: handle,
+    UserRemoved: handle,
+    QuestionnaireReady: handle,
+    TrialWillEnd: handle,
+    PaymentFailed: handle,
+    QuotaWarning: handle,
+  },
   { sqs: new SQSClient(awsClientConfig()), queueUrl: config.QUEUE_URL, dlqUrl: config.DLQ_URL },
 );

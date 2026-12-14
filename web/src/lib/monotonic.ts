@@ -16,15 +16,19 @@ const DOCUMENT_RANK: Record<DocumentView['status'], number> = {
   READY: 3,
   FAILED: 3,
 };
+// "Esperando cupo" y "sin cupo" van a la par: tras comprar el paquete, reintentar vuelve a esperar.
 const QUESTIONNAIRE_RANK: Record<QuestionnaireView['status'], number> = {
   PENDING: 0,
   PARSING: 1,
-  ANSWERING: 2,
-  READY: 3,
-  FAILED: 3,
-  APPROVED: 4,
+  SUBMITTED: 2,
+  NO_QUOTA: 2,
+  ANSWERING: 3,
+  READY: 4,
+  FAILED: 4,
+  APPROVED: 5,
 };
 const QUESTION_RANK: Record<QuestionView['status'], number> = {
+  HELD: 0,
   PENDING: 0,
   WAITING: 0,
   ANSWERED: 1,

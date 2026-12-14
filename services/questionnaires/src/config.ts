@@ -21,3 +21,10 @@ export const ResultsConfig = z.object({
   QUEUE_URL: z.string(),
   DLQ_URL: z.string(),
 });
+
+/** quota (la saga): la tabla y su cola. */
+export const QuotaConfig = z.object({
+  TABLE_NAME: z.string(),
+  QUEUE_URL: z.string(),
+  DLQ_URL: z.string(),
+});

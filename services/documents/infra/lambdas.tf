@@ -163,3 +163,28 @@ module "indexed" {
     resources = [aws_dynamodb_table.documents.arn]
   }]
 }
+
+# El límite de documentos del plan de cada empresa (fase 3): lo trae PlanChanged, de billing.
+module "limits" {
+  source     = "../../../infra/modules/event-consumer"
+  name       = "answertrail-documents-limits-${local.environment}"
+  source_dir = "${path.module}/../dist/limits"
+
+  bus_name = data.aws_cloudwatch_event_bus.main.name
+  event_pattern = jsonencode({
+    source        = ["answertrail.billing"]
+    "detail-type" = ["PlanChanged"]
+  })
+  alarm_topic_arn = data.aws_sns_topic.alarms.arn
+
+  environment = {
+    TABLE_NAME              = aws_dynamodb_table.documents.name
+    POWERTOOLS_SERVICE_NAME = "documents"
+  }
+
+  policy_statements = [{
+    # Una sola ficha (LIMITS), escrita con una condición: un cambio más viejo no pisa.
+    actions   = ["dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.documents.arn]
+  }]
+}

@@ -34,12 +34,11 @@ export async function parseQuestionnaire(
     return { outcome: failed ? 'failed' : 'skipped', correlationId };
   }
 
+  // Las preguntas quedan retenidas y el cuestionario espera cupo (la saga de la fase 3): el relay
+  // publica QuestionnaireSubmitted, y usage contesta.
   await deps.saveQuestions(claimed, questions);
-  if (!(await deps.startAnswering(ref, questions.length, layout))) {
+  if (!(await deps.submitQuestionnaire(ref, questions.length, layout))) {
     return { outcome: 'skipped', correlationId };
   }
-  // Las respuestas pueden llegar antes que esto (cada pregunta guardada ya sale a responderse), y
-  // mientras estaba en PARSING nadie podía cerrarlo: si ya están todas, se cierra aquí.
-  await deps.markReadyIfDone(ref);
   return { outcome: 'parsed', correlationId };
 }

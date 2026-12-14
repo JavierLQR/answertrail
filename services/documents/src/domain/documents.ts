@@ -21,6 +21,17 @@ export async function startUpload(
   body: CreateUploadBody,
   deps: DocumentsDeps,
 ): Promise<UploadTicket> {
+  // Bajar de plan no borra nada: solo no deja subir más mientras se esté en el límite o por encima.
+  // ponytail: dos subidas en el mismo instante pueden pasar las dos (un documento de más); un
+  // contador en la misma transacción lo cerraría si llega a importar.
+  const limit = await deps.getDocumentLimit(user.companyId);
+  if (limit !== null && (await deps.countDocuments(user.companyId)) >= limit) {
+    throw new HttpError(
+      409,
+      'document-limit',
+      `Tu plan permite ${limit} documentos: borra alguno o cambia de plan`,
+    );
+  }
   const now = deps.now();
   const record: DocumentRecord = {
     companyId: user.companyId,

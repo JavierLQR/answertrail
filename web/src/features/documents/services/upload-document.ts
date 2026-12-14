@@ -1,6 +1,9 @@
 import type { CreateUploadBody, UploadTicket } from '@answertrail/contracts';
 
+import { ApiError } from '@/lib/api';
 import { directUpload } from '@/lib/direct-upload';
+import { errorText } from '@/lib/error-text';
+import { friendlyError } from '@/lib/friendly-error';
 
 import { checkFile } from './check-file';
 
@@ -37,3 +40,15 @@ export async function uploadDocument(
     onProgress,
   );
 }
+
+const UPLOAD_FAILED = 'No se pudo preparar la subida. Inténtalo de nuevo.';
+
+/** El texto de un fallo al subir: el de su código si la API lo explica; uno nuestro (el archivo), tal cual. */
+export const uploadErrorText = (error: Error) =>
+  error instanceof ApiError
+    ? errorText(
+        error,
+        { 'document-limit': 'Tu plan no admite más documentos: borra alguno o cambia de plan.' },
+        UPLOAD_FAILED,
+      )
+    : friendlyError(error, UPLOAD_FAILED);

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { UserInvited, UserJoined, UserRemoved } from './accounts';
+import { CreditsPurchased, PaymentFailed, PlanChanged, TrialWillEnd } from './billing';
 import {
   DocumentDeleted,
   DocumentFailed,
@@ -19,11 +20,15 @@ import {
   QuestionnaireFailed,
   QuestionnaireParsed,
   QuestionnaireReady,
+  QuestionnaireOutOfQuota,
   QuestionnaireReceived,
+  QuestionnaireSubmitted,
   QuestionReceived,
 } from './questionnaires';
+import { QuotaRejected, QuotaReserved, QuotaWarning } from './usage';
 
 export { UserInvited, UserJoined, UserRemoved } from './accounts';
+export { CreditsPurchased, PaymentFailed, PlanChanged, TrialWillEnd } from './billing';
 export {
   DocumentDeleted,
   DocumentFailed,
@@ -41,9 +46,12 @@ export {
   QuestionnaireFailed,
   QuestionnaireParsed,
   QuestionnaireReady,
+  QuestionnaireOutOfQuota,
   QuestionnaireReceived,
+  QuestionnaireSubmitted,
   QuestionReceived,
 } from './questionnaires';
+export { QuotaRejected, QuotaReserved, QuotaWarning } from './usage';
 
 /** Lo que lleva todo evento además de su `data`. */
 export const EventEnvelope = z.object({
@@ -76,6 +84,15 @@ export const Events = {
   UserInvited,
   UserJoined,
   UserRemoved,
+  QuestionnaireSubmitted,
+  QuestionnaireOutOfQuota,
+  QuotaReserved,
+  QuotaRejected,
+  QuotaWarning,
+  PlanChanged,
+  CreditsPurchased,
+  TrialWillEnd,
+  PaymentFailed,
 } as const;
 export type EventType = keyof typeof Events;
 

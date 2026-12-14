@@ -2,6 +2,14 @@
 // ignoran las hojas de estilo). Recibe trozos ya escapados.
 import { escapeHtml } from './escape';
 
+/** "16 de diciembre de 2026" (en UTC). */
+export const longDate = (iso: string) =>
+  new Date(iso).toLocaleDateString('es', { dateStyle: 'long', timeZone: 'UTC' });
+
+/** "16 de diciembre de 2026 a las 10:00 (UTC)": con la zona, una hora sola engaña en otro huso. */
+export const longDateTime = (iso: string) =>
+  `${new Date(iso).toLocaleString('es', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' })} (UTC)`;
+
 /** Lo que devuelve cada plantilla. Los opcionales no llegan a quien se dio de baja. */
 export type Email = { subject: string; html: string; optional: boolean };
 

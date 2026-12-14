@@ -1,0 +1,23 @@
+# El servicio usage: su build y su Terraform. Se lanza solo si cambia algo que le afecta.
+name: usage
+
+on:
+  pull_request:
+    paths: &paths
+      - services/usage/**
+      - packages/**
+      - infra/modules/**
+      - scripts/build-lambdas.mjs
+      - package-lock.json
+      - .github/workflows/usage.yml
+      - .github/workflows/ci-service.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci-service.yml
+    with:
+      workspace: services/usage
+      infra: services/usage/infra

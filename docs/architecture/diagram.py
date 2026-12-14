@@ -137,14 +137,14 @@ arrow((870, 630), (928, 630), both=True)
 badge(900, 604, 4)
 arrow((930, 820), (872, 820))
 
-# Las fases 2 a 4 escuchan el mismo bus: emails ya funciona; las de las fases 3 y 4, en gris
+# Las fases 2 a 4 escuchan el mismo bus: emails, usage y billing ya funcionan; audit, en gris
 service(1060, 250, "Fases 2 a 4", [("lambda", "emails\nBrevo · fase 2"),
                                    ("lambda", "usage\ncuotas · fase 3"),
                                    ("lambda", "billing\nStripe · fase 3"),
                                    ("lambda", "audit\nhistorial · fase 4")],
         "escuchan el mismo bus", w=400)
-# Un velo sobre las piezas que aún no están (las tres de la derecha).
-parts.append('<rect x="1162" y="292" width="292" height="112" fill="#fafbfb" opacity="0.6"/>')
+# Un velo sobre la pieza que aún no está (audit, la de la derecha).
+parts.append('<rect x="1362" y="292" width="92" height="112" fill="#fafbfb" opacity="0.6"/>')
 arrow((970, 330), (1058, 330))
 
 # Colas y answering

@@ -192,6 +192,9 @@ Terraform en el mismo LocalStack.
 | `questionnaires` | `POST /questionnaires/uploads`, `GET /questionnaires`, `GET /questionnaires/{id}`, `PATCH /questionnaires/{id}/questions/{questionId}`, `POST /questionnaires/{id}/approve`, `POST /questionnaires/{id}/export` |
 | `notifications` | `PUT`, `GET` y `DELETE /webhook`, `POST /webhook/secret`, `GET /webhook/deliveries` *(paso 7)*, `POST /realtime/auth` |
 | `emails` *(fase 2)* | `GET` y `POST /emails/unsubscribe?token=…` (sin sesión: la protege la firma del enlace) |
+| `usage` *(fase 3)* | `GET /usage` (cualquier persona de la empresa) |
+| `billing` *(fase 3)* | `GET /billing`, `POST /billing/checkout`, `POST /billing/pack`, `POST /billing/portal` (solo admin); `POST /billing/webhook` (sin sesión: la protege la firma de Stripe) |
+| `questionnaires` *(fase 3)* | `POST /questionnaires/{id}/retry` (uno "sin cupo" vuelve a pedirlo) |
 
 **Roles** *(mía)*:
 - `admin`: equipo, llaves, webhook y, desde la fase 3, el plan.
@@ -208,7 +211,8 @@ Terraform en el mismo LocalStack.
   - las preguntas se llenan en vivo;
   - se revisan y corrigen las marcadas;
   - se aprueba y se exporta.
-- **Solo para admin:** equipo, llaves y webhook.
+- **Solo para admin:** equipo, llaves y webhook; *(fase 3)* el plan: estado, uso del mes, créditos,
+  coste estimado, cambiar de plan, el paquete y el portal de Stripe.
 
 La exportación estática no admite rutas dinámicas sin conocerlas al compilar. Por eso las páginas de
 detalle van por query, por ejemplo `/cuestionario?id=q_123`.
@@ -238,16 +242,18 @@ detalle van por query, por ejemplo `/cuestionario?id=q_123`.
 | `QuestionnaireFailed` | questionnaires | notifications/live | questionnaireId, motivo | 1 |
 | `QuestionnaireApproved` | questionnaires | notifications/sender | questionnaireId | 1 |
 | `UserInvited`, `UserJoined`, `UserRemoved` | accounts | emails | usuario, email, rol (*fase 2:* `UserInvited` lleva también caducidad y los nombres de quien invita y de la empresa) | 2 |
-| `QuestionnaireSubmitted` | questionnaires | usage | questionnaireId, número de preguntas | 3 |
-| `QuotaReserved`, `QuotaRejected` | usage | questionnaires | questionnaireId | 3 |
+| `QuestionnaireSubmitted` | questionnaires | usage, notifications/live *(fase 3)* | questionnaireId, número de preguntas | 3 |
+| `QuotaReserved`, `QuotaRejected` | usage | questionnaires/quota | questionnaireId, preguntas (y las que quedaban, si no hubo cupo) | 3 |
+| `QuestionnaireOutOfQuota` *(decidido en la fase 3)* | questionnaires | notifications/live | questionnaireId (quedó "sin cupo"; lo publica su relay tras escribirlo) | 3 |
 | `QuotaWarning` | usage | emails, notifications/live | uso, límite | 3 |
-| `PlanChanged`, `CreditsPurchased` | billing | usage | plan, límites, créditos | 3 |
+| `PlanChanged` | billing | usage, documents/limits, accounts/limits *(fase 3)* | plan, periodo, límites, fin de la prueba | 3 |
+| `CreditsPurchased` | billing | usage | créditos | 3 |
 | `TrialWillEnd`, `PaymentFailed` | billing | emails | plan, fecha | 3 |
 | todos | — | audit | — | 4 |
 
 Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 - desde la fase 2, `emails` también escucha `QuestionnaireReady`;
-- desde la fase 3, `usage` escucha `QuestionAnswered` y `DocumentIndexed`.
+- desde la fase 3, `usage` escucha `QuestionAnswered`, `DocumentIndexed` y `DocumentDeleted`.
 
 **Reglas:**
 - **Al menos una vez:** todo consumidor es idempotente, con claves naturales y escrituras
@@ -305,6 +311,9 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 - El parser publica `QuestionnaireSubmitted`, y `usage` reserva el cupo.
 - Con `QuotaReserved`, `questionnaires` publica las preguntas.
 - Con `QuotaRejected`, el cuestionario queda "sin cupo", y la web ofrece el paquete extra.
+- *(decidido en la fase 3)* El parser guarda las preguntas retenidas (`HELD`) y el cuestionario
+  pasa a `SUBMITTED` ("esperando cupo"); sin cupo queda `NO_QUOTA`, y "Reintentar"
+  (`POST /questionnaires/{id}/retry`) lo vuelve a `SUBMITTED`. Detalles en el ADR 0013.
 
 ## Auth
 
@@ -535,6 +544,8 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
   `billing` es el único servicio que habla con Stripe.
 - **Cobros reales desde Perú:** Stripe probablemente no acepta empresas de allí; habría que usar
   Mercado Pago, Culqi o Lemon Squeezy.
+- *(decidido en la fase 3)* La saga del cupo, las reservas y los límites de documentos y personas,
+  en el ADR 0013; los cobros con Stripe (Checkout, portal, webhooks, sin claves), en el ADR 0014.
 
 ## Correos (fase 2)
 
@@ -551,7 +562,7 @@ Algunos servicios de fases posteriores escuchan eventos de la fase 1:
 |---|---|
 | `UserInvited` | "Ana te invitó a Acme en AnswerTrail", con el enlace |
 | `QuestionnaireReady` | a quien lo subió: "Tu cuestionario está listo para revisar" |
-| `TrialWillEnd` | "Tu prueba de Pro termina en 3 días" |
+| `TrialWillEnd` | "Tu prueba de Pro termina en 3 días" (*decidido en la fase 3:* con la fecha, "Tu prueba de Pro termina el 16 de diciembre de 2026", que sigue siendo verdad si el aviso llega tarde) |
 | `PaymentFailed` | "No pudimos cobrar tu plan" |
 | `QuotaWarning` | "Has usado el 80 % de tus preguntas" |
 
@@ -659,7 +670,8 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
 ### `questionnaires` (acordado)
 
 - **Vida de un cuestionario:** `PENDING` → `PARSING` → `ANSWERING` → `READY` → `APPROVED`, o
-  `FAILED`.
+  `FAILED`. *(Fase 3)* Entre `PARSING` y `ANSWERING`, `SUBMITTED` (esperando cupo) o `NO_QUOTA`
+  (sin cupo); y una pregunta empieza `HELD` (retenida) hasta que hay cupo.
 - **Vida de una pregunta:** `PENDING` (o `WAITING`, mientras espera la cuota de Gemini) →
   `ANSWERED` o `TO_REVIEW` → `REVIEWED`, cuando una persona
   la corrige o la acepta.
@@ -786,9 +798,58 @@ Vida de un documento: `PENDING` (esperando el archivo) → `EXTRACTING` (leyendo
 - El registro de envíos caduca a los 90 días (TTL); los contactos, no.
 - Una reserva `SENDING` de más de 2 minutos se retoma (ADR 0012).
 
-### Fases 3 y 4
+### `usage` (decidido en la fase 3)
 
-Pendiente: se diseña al llegar a cada fase.
+| # | Cuándo | Qué hay que leer | Cómo |
+|---|---|---|---|
+| U1 | `QuestionnaireSubmitted` | el plan, los créditos y lo usado este mes | `GetItem` `PLAN` y `MONTH#<aaaa-mm>`; la reserva, en una transacción con condiciones |
+| U2 | `GET /usage` | lo mismo, y los documentos | `GetItem`, y `Query` con `Select: COUNT` de los `DOC#` |
+
+| PK | SK | Datos |
+|---|---|---|
+| `COMPANY#acme` | `PLAN` | plan, periodo, límites (sin atributo = sin límite), créditos, fin de la prueba, `planAt` |
+| `COMPANY#acme` | `MONTH#2026-12` | preguntas usadas, tokens, si ya se avisó del 80 % |
+| `COMPANY#acme` | `RESERVATION#<questionnaireId>` | `RESERVED` o `REJECTED`, preguntas, mes, cuántas del mes |
+| `COMPANY#acme` | `PURCHASE#<eventId>` | créditos (una compra se suma una vez) |
+| `COMPANY#acme` | `DOC#<documentId>` | (los documentos indexados, para contarlos) |
+
+- La reserva es una transacción: el mes sube solo si no pasa de su límite, los créditos bajan solo
+  si no quedan por debajo de cero, y la reserva se escribe si no existía o era `REJECTED`.
+- `planAt` es el `occurredAt` del `PlanChanged` aplicado: uno más viejo no lo pisa.
+- `usage` no tiene relay: su consumer publica directo al bus tras escribir.
+
+### `billing` (decidido en la fase 3)
+
+| # | Cuándo | Qué hay que leer | Cómo |
+|---|---|---|---|
+| B1 | `GET /billing`, Checkout, el portal | la suscripción y el cliente de Stripe | `GetItem` `SUBSCRIPTION` |
+| B2 | Un webhook de Stripe | ¿ya se atendió? ¿de qué empresa es su cliente? | `GetItem` `STRIPEEVENT#<id>` y `CUSTOMER#<id>` |
+
+| PK | SK | Datos |
+|---|---|---|
+| `COMPANY#acme` | `SUBSCRIPTION` | plan, periodo, estado (`trialing`, `active`, `past_due`, `canceled`), fin de la prueba, fin del periodo, cliente y suscripción de Stripe, si ya usó la prueba |
+| `CUSTOMER#cus_…` | `CUSTOMER` | companyId |
+| `COMPANY#acme` | `PURCHASE#<sesión de Checkout>` | créditos |
+| `COMPANY#acme` | `NOTICE#<eventId de Stripe>` | `TrialWillEnd` o `PaymentFailed`, plan, fecha |
+| `STRIPEEVENT#evt_…` | `STRIPEEVENT` | `expiresAt` (30 días) |
+
+- El relay publica `PlanChanged` cuando cambian el plan, el periodo o el fin de la prueba (no el
+  estado ni el periodo pagado), `CreditsPurchased` por cada `PURCHASE#` nuevo y el aviso de cada
+  `NOTICE#` nuevo.
+- `scripts/set-plan.sh` escribe `SUBSCRIPTION` a mano: el relay publica igual.
+
+### Los límites en `documents` y `accounts` (fase 3)
+
+| PK | SK | Datos |
+|---|---|---|
+| `COMPANY#acme` | `LIMITS` | `documentsLimit` (en documents) o `seatsLimit` (en accounts); sin atributo, sin límite; sin ficha, los de Free; `planAt` |
+
+- El relay de documents ignora todo lo que no sea un documento (esta ficha también pasa por su
+  stream).
+
+### Fase 4
+
+Pendiente: se diseña al llegar a la fase.
 
 ## Buenas prácticas
 

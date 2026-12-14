@@ -1,5 +1,5 @@
-# Las Lambdas de emails: el consumer (los eventos del equipo y los cuestionarios listos → contactos
-# y correos por Brevo) y la api (solo la baja, sin sesión). El API, el bus y el tema de alarmas los
+# Las Lambdas de emails: el consumer (los eventos del equipo, los cuestionarios listos y los avisos
+# del plan → contactos y correos por Brevo) y la api (solo la baja, sin sesión). El API, el bus y el tema de alarmas los
 # crea infra/shared, que se despliega antes, y aquí se buscan por su nombre. Las claves de Brevo y
 # el secreto de las bajas los pone scripts/secrets.sh en SSM.
 
@@ -54,6 +54,14 @@ module "consumer" {
         source        = ["answertrail.questionnaires"]
         "detail-type" = ["QuestionnaireReady"]
       },
+      {
+        source        = ["answertrail.billing"]
+        "detail-type" = ["TrialWillEnd", "PaymentFailed"]
+      },
+      {
+        source        = ["answertrail.usage"]
+        "detail-type" = ["QuotaWarning"]
+      },
     ]
   })
   alarm_topic_arn = data.aws_sns_topic.alarms.arn
@@ -74,7 +82,14 @@ module "consumer" {
 
   policy_statements = [
     {
-      actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"]
+      # Query: los admins de una empresa, para los avisos del plan.
+      actions = [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:Query",
+      ]
       resources = [aws_dynamodb_table.emails.arn]
     },
     {

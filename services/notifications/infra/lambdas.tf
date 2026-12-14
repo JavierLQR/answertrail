@@ -94,7 +94,7 @@ resource "aws_lambda_permission" "api" {
   source_arn    = "${data.aws_api_gateway_rest_api.main.execution_arn}/*/*"
 }
 
-# Los eventos que la web enseña, de los tres servicios que los publican.
+# Los eventos que la web enseña, de los cuatro servicios que los publican.
 module "live" {
   source     = "../../../infra/modules/event-consumer"
   name       = "answertrail-notifications-live-${local.environment}"
@@ -125,7 +125,13 @@ module "live" {
           "QuestionnaireReady",
           "QuestionnaireApproved",
           "QuestionnaireFailed",
+          "QuestionnaireSubmitted",
+          "QuestionnaireOutOfQuota",
         ]
+      },
+      {
+        source        = ["answertrail.usage"]
+        "detail-type" = ["QuotaWarning"]
       },
     ]
   })

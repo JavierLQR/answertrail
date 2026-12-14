@@ -88,6 +88,22 @@ export async function getQuestionnaire(
   return { questionnaire: toView(record), questions: questions.map(toQuestionView) };
 }
 
+/**
+ * POST /questionnaires/{id}/retry: uno "sin cupo" vuelve a pedirlo (tras comprar el paquete o al
+ * empezar el mes): pasa a SUBMITTED y el relay publica otra vez QuestionnaireSubmitted.
+ */
+export async function retryQuestionnaire(
+  user: Principal,
+  questionnaireId: string,
+  deps: QuestionnairesDeps,
+): Promise<QuestionnaireView> {
+  const ref = { companyId: user.companyId, questionnaireId };
+  const updated = await deps.resubmitQuestionnaire(ref);
+  if (updated) return toView(updated);
+  if (!(await deps.getQuestionnaire(ref, { consistent: true }))) throw notFound();
+  throw new HttpError(409, 'questionnaire-not-blocked', 'El cuestionario no está sin cupo');
+}
+
 /** Cancela una subida que no llegó a S3: solo mientras el cuestionario espera su archivo. */
 export async function cancelUpload(
   user: Principal,
@@ -218,6 +234,8 @@ function toView(record: QuestionnaireRecord): QuestionnaireView {
     createdAt: record.createdAt,
     approvedBy: record.approvedBy ?? null,
     approvedAt: record.approvedAt ?? null,
+    ...(record.status === 'NO_QUOTA' &&
+      record.quotaAvailable !== undefined && { quotaAvailable: record.quotaAvailable }),
   };
 }
 

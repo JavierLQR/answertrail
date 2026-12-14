@@ -30,6 +30,10 @@ export function fakeEmailsDeps(
       const contact = contacts.get(`${companyId}#${userId}`);
       return contact && !contact.removedAt ? contact : undefined;
     },
+    listAdmins: async (companyId) =>
+      [...contacts.values()]
+        .filter((c) => c.companyId === companyId && c.role === 'admin' && !c.removedAt)
+        .sort((a, b) => a.userId.localeCompare(b.userId)),
     claimSend: async (record, staleBefore) => {
       const key = `${record.companyId}#${record.eventId}`;
       const current = sends.get(key);

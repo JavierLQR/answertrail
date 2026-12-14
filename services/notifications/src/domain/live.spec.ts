@@ -123,6 +123,21 @@ describe('toLiveMessage', () => {
         reason: 'no tiene preguntas',
       },
     ],
+    [
+      'QuestionnaireSubmitted → cuestionario SUBMITTED (esperando cupo)',
+      event('QuestionnaireSubmitted', { questionnaireId: QNR, questions: 12 }),
+      { kind: 'questionnaire', questionnaireId: QNR, status: 'SUBMITTED' },
+    ],
+    [
+      'QuestionnaireOutOfQuota → cuestionario NO_QUOTA (sin cupo)',
+      event('QuestionnaireOutOfQuota', { questionnaireId: QNR }),
+      { kind: 'questionnaire', questionnaireId: QNR, status: 'NO_QUOTA' },
+    ],
+    [
+      'QuotaWarning → el uso del mes (la web avisa del 80 %)',
+      event('QuotaWarning', { used: 40, limit: 50 }),
+      { kind: 'usage', used: 40, limit: 50 },
+    ],
   ])('%s', (_, input, expected) => {
     expect(toLiveMessage(input)).toEqual(expected);
   });

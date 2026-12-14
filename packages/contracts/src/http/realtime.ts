@@ -48,5 +48,11 @@ export const LiveMessage = z.discriminatedUnion('kind', [
     status: QuestionStatus,
     nextAttemptAt: z.iso.datetime().optional(),
   }),
+  // El uso del mes pasó del 80 % (fase 3): la web lo avisa y vuelve a pedir GET /usage.
+  z.object({
+    kind: z.literal('usage'),
+    used: z.number().int().nonnegative(),
+    limit: z.number().int().positive(),
+  }),
 ]);
 export type LiveMessage = z.infer<typeof LiveMessage>;

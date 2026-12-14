@@ -233,3 +233,130 @@ describe('el consumer de emails', () => {
     await expect(handleEvent(invited(), delivery().delivery, fake.deps)).resolves.toBe('SENT');
   });
 });
+
+const admin = (userId: string, name: string) =>
+  ({
+    ...joined(userId, name),
+    data: { userId, email: `${userId}@acme.com`, name, role: 'admin' },
+  }) satisfies ReceivedEvent<'UserJoined'>;
+const trialEnds = (eventId = 'ev-trial') =>
+  ({
+    ...envelope,
+    type: 'TrialWillEnd',
+    eventId,
+    actorId: null,
+    data: { plan: 'pro', trialEndsAt: '2026-12-16T10:00:00.000Z' },
+  }) satisfies ReceivedEvent<'TrialWillEnd'>;
+const paymentFailed = () =>
+  ({
+    ...envelope,
+    type: 'PaymentFailed',
+    eventId: 'ev-payment',
+    actorId: null,
+    data: { plan: 'business', attemptedAt: '2026-12-13T10:00:00.000Z' },
+  }) satisfies ReceivedEvent<'PaymentFailed'>;
+const quotaWarning = () =>
+  ({
+    ...envelope,
+    type: 'QuotaWarning',
+    eventId: 'ev-quota',
+    actorId: 'u_2',
+    data: { used: 40, limit: 50 },
+  }) satisfies ReceivedEvent<'QuotaWarning'>;
+
+/** Acme con dos admins (Ana y Leo), un miembro (Eva) y un admin ya quitado (Max). */
+async function acmeWithAdmins() {
+  const fake = fakeEmailsDeps();
+  for (const event of [
+    admin('u_1', 'Ana'),
+    joined('u_2', 'Eva'),
+    admin('u_3', 'Leo'),
+    admin('u_4', 'Max'),
+    removed('u_4'),
+  ]) {
+    await handleEvent(event, delivery().delivery, fake.deps);
+  }
+  return fake;
+}
+
+describe('los avisos del plan (fase 3): a cada admin', () => {
+  it('TrialWillEnd: uno por admin (ni miembros ni quitados), aunque se diera de baja; una vez', async () => {
+    const fake = await acmeWithAdmins();
+    fake.contacts.get('acme#u_3')!.unsubscribedAt = '2026-12-13T11:00:00.000Z';
+    await expect(handleEvent(trialEnds(), delivery().delivery, fake.deps)).resolves.toBe(
+      'SENT,SENT',
+    );
+    expect(fake.sent.map((email) => email.to.email)).toEqual(['u_1@acme.com', 'u_3@acme.com']);
+    expect(fake.sent[0]).toMatchObject({
+      to: { email: 'u_1@acme.com', name: 'Ana' },
+      subject: 'Tu prueba de Pro termina el 16 de diciembre de 2026',
+      unsubscribeUrl: undefined,
+    });
+    expect(fake.sent[0]?.html).toContain('https://app.test/settings/plan');
+    // Cada admin con su reserva y su clave de idempotencia.
+    expect(new Set(fake.sent.map((email) => email.idempotencyKey)).size).toBe(2);
+    expect(fake.sends.get('acme#ev-trial:u_1')).toMatchObject({
+      template: 'trial-ending',
+      status: 'SENT',
+    });
+    await handleEvent(trialEnds(), delivery().delivery, fake.deps);
+    expect(fake.sent).toHaveLength(2);
+  });
+
+  it('PaymentFailed: esencial, a cada admin', async () => {
+    const fake = await acmeWithAdmins();
+    await expect(handleEvent(paymentFailed(), delivery().delivery, fake.deps)).resolves.toBe(
+      'SENT,SENT',
+    );
+    expect(fake.sent.map((email) => email.subject)).toEqual([
+      'No pudimos cobrar tu plan Business',
+      'No pudimos cobrar tu plan Business',
+    ]);
+  });
+
+  it('QuotaWarning: opcional; quien se dio de baja no lo recibe, los demás con su enlace de baja', async () => {
+    const fake = await acmeWithAdmins();
+    fake.contacts.get('acme#u_3')!.unsubscribedAt = '2026-12-13T11:00:00.000Z';
+    await expect(handleEvent(quotaWarning(), delivery().delivery, fake.deps)).resolves.toBe(
+      'SENT,SKIPPED',
+    );
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0]).toMatchObject({
+      to: { email: 'u_1@acme.com' },
+      subject: 'Has usado el 80 % de tus preguntas de este mes',
+      unsubscribeUrl: 'https://api.test/unsubscribe?token=acme.u_1',
+    });
+    expect(fake.sends.get('acme#ev-quota:u_3')).toMatchObject({ reason: 'unsubscribed' });
+  });
+
+  it('sin admins todavía (sus UserJoined vienen detrás): espera una vez; luego, SKIPPED no-contact', async () => {
+    const fake = fakeEmailsDeps();
+    const first = delivery(1);
+    await expect(handleEvent(trialEnds(), first.delivery, fake.deps)).rejects.toThrow();
+    expect(first.waits).toEqual([120]);
+    await expect(handleEvent(trialEnds(), delivery(2).delivery, fake.deps)).resolves.toBe(
+      'SKIPPED',
+    );
+    expect(fake.sends.get('acme#ev-trial')).toMatchObject({ reason: 'no-contact' });
+  });
+
+  it('si Brevo falla con el segundo admin, el reintento no le reenvía el correo al primero', async () => {
+    const fake = await acmeWithAdmins();
+    const send = fake.deps.send;
+    let down = true;
+    fake.deps.send = async (email) => {
+      if (email.to.email === 'u_3@acme.com' && down) {
+        down = false;
+        throw new Error('Brevo 503');
+      }
+      return send(email);
+    };
+    const first = delivery(1);
+    await expect(handleEvent(trialEnds(), first.delivery, fake.deps)).rejects.toThrow('Brevo 503');
+    expect(first.waits).toEqual([60]);
+    await expect(handleEvent(trialEnds(), delivery(2).delivery, fake.deps)).resolves.toBe(
+      'duplicate,SENT',
+    );
+    expect(fake.sent.map((email) => email.to.email)).toEqual(['u_1@acme.com', 'u_3@acme.com']);
+  });
+});

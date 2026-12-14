@@ -1,6 +1,8 @@
 // Solo para tests: unas Deps de mentira con una "tabla" en memoria. El firmador devuelve
 // "signed:<userId>:<companyId>:<role>", el reloj marca siempre 1.000.000 y los tokens salen en orden
 // (t1, t2…), así los tests pueden comparar con valores fijos.
+import { PLANS } from '@answertrail/contracts';
+
 import type {
   Deps,
   EmailRecord,
@@ -24,6 +26,8 @@ type FakeState = {
   companies: Map<string, string>;
   /** hash del refresh token → su ficha. */
   refresh: Map<string, RefreshRecord>;
+  /** companyId → su límite de personas (null: sin límite); sin ficha, el de free. */
+  seatLimits: Map<string, number | null>;
 };
 
 function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
@@ -35,6 +39,7 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
     keyHashes: new Map(),
     companies: new Map(),
     refresh: new Map(),
+    seatLimits: new Map(),
   };
   let tokens = 0;
   let userIds = 100;
@@ -50,6 +55,10 @@ function fakeDeps(overrides: Partial<Deps> = {}): Deps & { state: FakeState } {
       const companyName = state.companies.get(companyId);
       return user && companyName ? { user, companyName } : undefined;
     },
+    getSeatLimit: async (companyId) =>
+      state.seatLimits.has(companyId)
+        ? (state.seatLimits.get(companyId) ?? null)
+        : PLANS.free.seats,
     listTeam: async (companyId) => ({
       users: [...state.users.values()].filter((user) => user.companyId === companyId),
       invites: [...state.invites.values()].filter((invite) => invite.companyId === companyId),

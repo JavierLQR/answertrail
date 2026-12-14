@@ -21,3 +21,10 @@ export const IndexedConfig = z.object({
   QUEUE_URL: z.string(),
   DLQ_URL: z.string(),
 });
+
+/** documents/limits: la tabla y su cola (los PlanChanged de billing). */
+export const LimitsConfig = z.object({
+  TABLE_NAME: z.string(),
+  QUEUE_URL: z.string(),
+  DLQ_URL: z.string(),
+});

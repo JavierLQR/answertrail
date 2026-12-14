@@ -45,7 +45,8 @@ module "api" {
         "dynamodb:GetItem",
         "dynamodb:PutItem",
         "dynamodb:DeleteItem",
-        "dynamodb:Query", # el equipo (A2) y las llaves (A4)
+        "dynamodb:Query",              # el equipo (A2) y las llaves (A4)
+        "dynamodb:ConditionCheckItem", # quitar a alguien: quien quita sigue siendo admin
       ]
       resources = [aws_dynamodb_table.accounts.arn]
     },
@@ -119,4 +120,29 @@ module "relay" {
   stream_arn      = aws_dynamodb_table.accounts.stream_arn
   bus_arn         = data.aws_cloudwatch_event_bus.main.arn
   alarm_topic_arn = data.aws_sns_topic.alarms.arn
+}
+
+# El límite de personas del plan de cada empresa (fase 3): lo trae PlanChanged, de billing.
+module "limits" {
+  source     = "../../../infra/modules/event-consumer"
+  name       = "answertrail-accounts-limits-${local.environment}"
+  source_dir = "${path.module}/../dist/limits"
+
+  bus_name = data.aws_cloudwatch_event_bus.main.name
+  event_pattern = jsonencode({
+    source        = ["answertrail.billing"]
+    "detail-type" = ["PlanChanged"]
+  })
+  alarm_topic_arn = data.aws_sns_topic.alarms.arn
+
+  environment = {
+    TABLE_NAME              = aws_dynamodb_table.accounts.name
+    POWERTOOLS_SERVICE_NAME = "accounts"
+  }
+
+  policy_statements = [{
+    # Una sola ficha (LIMITS), escrita con una condición: un cambio más viejo no pisa.
+    actions   = ["dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.accounts.arn]
+  }]
 }

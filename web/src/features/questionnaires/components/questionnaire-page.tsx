@@ -11,9 +11,11 @@ import { ApiError } from '@/lib/api';
 import {
   useApproveQuestionnaire,
   useExportQuestionnaire,
+  useRetryQuestionnaire,
 } from '../mutations/use-questionnaire-actions';
 import { useQuestionnaire } from '../queries/use-questionnaires';
-import { exportErrorMessage, reviewErrorMessage } from '../services/review';
+import { noQuotaMessage, shownQuestionStatus } from '../services/quota';
+import { exportErrorMessage, retryErrorMessage, reviewErrorMessage } from '../services/review';
 import { QuestionRow } from './question-row';
 import { QuestionnaireStatus } from './questionnaire-status';
 
@@ -26,6 +28,7 @@ export function QuestionnairePage({ id }: { id: string }) {
   const query = useQuestionnaire(id);
   const approve = useApproveQuestionnaire(id);
   const download = useExportQuestionnaire(id);
+  const retry = useRetryQuestionnaire(id);
 
   const back = (
     <Link href="/questionnaires" className="text-sm text-muted-foreground hover:text-foreground">
@@ -99,6 +102,32 @@ export function QuestionnairePage({ id }: { id: string }) {
       {questionnaire.status === 'ANSWERING' && (
         <Progress value={(questionnaire.done / questionnaire.total) * 100} />
       )}
+      {questionnaire.status === 'SUBMITTED' && (
+        <p className="text-sm text-muted-foreground">
+          Esperando cupo: en cuanto se reserven sus {questionnaire.total} preguntas, empieza a
+          responderse.
+        </p>
+      )}
+      {questionnaire.status === 'NO_QUOTA' && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-md border border-destructive/40 p-4 text-sm"
+        >
+          <p>{noQuotaMessage(questionnaire.total, questionnaire.quotaAvailable)}</p>
+          <div className="flex gap-2">
+            <Button onClick={() => retry.mutate()} disabled={retry.isPending}>
+              {retry.isPending ? 'Reintentando…' : 'Reintentar'}
+            </Button>
+            <Link
+              href="/settings/plan"
+              className="self-center text-sm underline underline-offset-4"
+            >
+              Ir a Ajustes → Plan
+            </Link>
+          </div>
+          {retry.error && <p className="text-destructive">{retryErrorMessage(retry.error)}</p>}
+        </div>
+      )}
 
       {questions.length === 0 ? (
         <p className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -121,7 +150,10 @@ export function QuestionnairePage({ id }: { id: string }) {
               <QuestionRow
                 key={question.id}
                 questionnaireId={id}
-                question={question}
+                question={{
+                  ...question,
+                  status: shownQuestionStatus(question.status, questionnaire.status),
+                }}
                 editable={questionnaire.status === 'ANSWERING' || questionnaire.status === 'READY'}
               />
             ))}

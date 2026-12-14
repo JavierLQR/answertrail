@@ -20,5 +20,7 @@ export const TEAM_ERRORS: Record<string, string> = {
   'invite-not-found': 'Esa invitación ya no existe.',
   'user-not-found': 'Esa persona ya no está en el equipo.',
   'cannot-remove-yourself': 'No puedes quitarte a ti mismo del equipo.',
+  'seat-limit':
+    'Tu plan no admite más personas (contando las invitaciones pendientes): quita a alguien, cancela una invitación o cambia de plan.',
   'invalid-body': 'Escribe un email válido.',
 };

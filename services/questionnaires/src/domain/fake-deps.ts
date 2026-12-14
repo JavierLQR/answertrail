@@ -95,13 +95,33 @@ export function fakeDeps() {
           uploadedBy: questionnaire.uploadedBy,
           row: q.row,
           text: q.text,
-          status: 'PENDING',
+          status: 'HELD',
         });
       });
       questions.set(questionnaire.questionnaireId, saved);
     },
-    async startAnswering(ref, total, layout) {
-      return move(ref, ['PARSING'], { status: 'ANSWERING', total, ...layout }) !== undefined;
+    async submitQuestionnaire(ref, total, layout) {
+      return move(ref, ['PARSING'], { status: 'SUBMITTED', total, ...layout }) !== undefined;
+    },
+    async startAnswering(ref) {
+      return move(ref, ['SUBMITTED'], { status: 'ANSWERING' }) !== undefined;
+    },
+    async releaseQuestions(ref) {
+      let released = 0;
+      for (const question of questions.get(ref.questionnaireId) ?? []) {
+        if (question.companyId !== ref.companyId || question.status !== 'HELD') continue;
+        question.status = 'PENDING';
+        released += 1;
+      }
+      return released;
+    },
+    async blockQuestionnaire(ref, available) {
+      return (
+        move(ref, ['SUBMITTED'], { status: 'NO_QUOTA', quotaAvailable: available }) !== undefined
+      );
+    },
+    async resubmitQuestionnaire(ref) {
+      return move(ref, ['NO_QUOTA'], { status: 'SUBMITTED' });
     },
     async failQuestionnaire(ref, reason) {
       return (

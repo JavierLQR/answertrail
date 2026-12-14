@@ -2,6 +2,7 @@ export * from './events';
 export * from './http/auth';
 export * from './http/documents';
 export * from './http/keys';
+export * from './http/plans';
 export * from './http/questionnaires';
 export * from './http/realtime';
 export * from './http/team';

@@ -68,6 +68,11 @@ export function approveQuestionnaire(id: string): Promise<QuestionnaireView> {
   return api(`${path(id)}/approve`, { method: 'POST', schema: QuestionnaireView });
 }
 
+/** Uno "sin cupo" lo vuelve a pedir (tras comprar el paquete o cambiar de plan). */
+export function retryQuestionnaire(id: string): Promise<QuestionnaireView> {
+  return api(`${path(id)}/retry`, { method: 'POST', schema: QuestionnaireView });
+}
+
 /** Arma el Excel respondido y devuelve su URL de descarga. */
 export function exportQuestionnaire(id: string): Promise<ExportTicket> {
   return api(`${path(id)}/export`, { method: 'POST', schema: ExportTicket });

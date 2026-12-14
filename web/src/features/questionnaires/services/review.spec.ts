@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '@/lib/api';
 
-import { applyReviewed, exportErrorMessage, reviewErrorMessage } from './review';
+import { applyReviewed, exportErrorMessage, retryErrorMessage, reviewErrorMessage } from './review';
 
 const question = (
   id: string,
@@ -86,6 +86,17 @@ describe('reviewErrorMessage', () => {
     );
     expect(exportErrorMessage(new ApiError(422, 'questionnaire-too-wide'))).toBe(
       'El cuestionario no tiene sitio para tres columnas más.',
+    );
+  });
+});
+
+describe('retryErrorMessage (reintentar un cuestionario sin cupo)', () => {
+  it('ya no estaba sin cupo (otra pestaña lo reintentó): su texto; si no, el de siempre', () => {
+    expect(retryErrorMessage(new ApiError(409, 'questionnaire-not-blocked'))).toBe(
+      'Ya no estaba sin cupo: actualiza la página.',
+    );
+    expect(retryErrorMessage(new ApiError(500, 'internal'))).toBe(
+      'No se pudo reintentar. Inténtalo de nuevo.',
     );
   });
 });

@@ -425,7 +425,7 @@ describe('questionnaires desplegado, de punta a punta', () => {
     } finally {
       await system.revoke();
     }
-  });
+  }, 60_000); // varias llamadas y una exportación: en frío pasan de 5 s
 
   it('la llave de otra empresa no ve nada de esta: 404, y su lista no lo trae', async () => {
     const approved = ready.questionnaire.id;

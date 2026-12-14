@@ -275,6 +275,19 @@ describe('la API de accounts desplegada', () => {
 describe('el equipo y las llaves, desplegados', () => {
   const admin = () => ({ cookie: `at_session=${session}` });
 
+  it('en free (solo el admin) invitar es 409 seat-limit; con un plan de más personas, se puede', async () => {
+    const email = `free-${companyId}@example.com`;
+    const blocked = await call('POST', '/team/invites', {
+      ...admin(),
+      body: { email, role: 'member' },
+    });
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: 'seat-limit' });
+    // Lo que haría el PlanChanged de un plan Pro (5 personas), escrito directamente.
+    created.push({ PK: `COMPANY#${companyId}`, SK: 'LIMITS' });
+    await expect(store.saveSeatLimit(companyId, 5, new Date().toISOString())).resolves.toBe(true);
+  });
+
   it('invitar: 201 y sale en GET /team; repetido, 409 email-taken; cancelar, 204', async () => {
     const email = `inv-${companyId}@example.com`;
     created.push(

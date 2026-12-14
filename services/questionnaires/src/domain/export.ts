@@ -18,6 +18,7 @@ export class ExportTooWideError extends Error {
   }
 }
 const STATUS: Record<QuestionRecord['status'], string> = {
+  HELD: 'Pendiente',
   PENDING: 'Pendiente',
   WAITING: 'Pendiente',
   ANSWERED: 'Respondida',

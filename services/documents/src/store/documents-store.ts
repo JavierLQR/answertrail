@@ -1,8 +1,9 @@
 // La tabla de documents: el único sitio que conoce las claves (PK/SK) y DynamoDB. Un documento es una
 // entidad de DynamoDB-Toolbox: valida lo que se escribe y tipa lo que se lee.
 // Diseño completo en docs/design (Modelo de datos · documents).
-import { DocumentStatus } from '@answertrail/contracts';
+import { DocumentStatus, PLANS } from '@answertrail/contracts';
 import { ifConditionHolds, isConditionFailure, PAGE_SIZE, toPage } from '@answertrail/lambda';
+import type { StreamChange } from '@answertrail/contracts/bus';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { Entity } from 'dynamodb-toolbox/entity';
 import { DeleteItemCommand } from 'dynamodb-toolbox/entity/actions/delete';
@@ -18,7 +19,7 @@ import { Table } from 'dynamodb-toolbox/table';
 import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
 import { prefix } from 'dynamodb-toolbox/transformers/prefix';
 
-import type { DocumentRecord, DocumentRef, DocumentsStore } from '../domain/types';
+import type { DocumentChange, DocumentRecord, DocumentRef, DocumentsStore } from '../domain/types';
 
 // companyId "acme" se guarda como PK "COMPANY#acme" y documentId como SK "DOC#d_…"; al leer vuelven
 // a ser "acme" y "d_…". El nombre de la entidad va en "type", como dice el diseño.
@@ -57,6 +58,23 @@ export function parseDocumentImage(image: Record<string, unknown>): DocumentReco
   return imageFormatter.format(image);
 }
 
+/**
+ * Un cambio crudo del stream → el del documento; undefined si la ficha no es un documento (el
+ * límite del plan, desde la fase 3), que el relay ignora.
+ */
+export function toDocumentChange({
+  eventName,
+  oldImage,
+  newImage,
+}: StreamChange): DocumentChange | undefined {
+  if ((newImage ?? oldImage)?.type !== 'document') return undefined;
+  return {
+    eventName,
+    old: oldImage && parseDocumentImage(oldImage),
+    new: newImage && parseDocumentImage(newImage),
+  };
+}
+
 export function createDocumentsStore(
   doc: DynamoDBDocumentClient,
   tableName: string,
@@ -64,10 +82,53 @@ export function createDocumentsStore(
   const table = documentsTable(tableName, doc);
   const Document = documentEntity(table);
 
+  // El límite de documentos del plan (de PlanChanged): sin límite es sin atributo; `planAt` es el
+  // occurredAt del cambio que lo puso.
+  const Limits = new Entity({
+    name: 'limits',
+    table,
+    timestamps: false,
+    schema: item({
+      companyId: string().key().savedAs('PK').transform(prefix('COMPANY')),
+      sk: string().key().savedAs('SK').const('LIMITS').hidden(),
+      documentsLimit: number().optional(),
+      planAt: string(),
+    }),
+  });
+
   return {
     async createDocument(record: DocumentRecord): Promise<void> {
       await Document.build(PutItemCommand).item(record).send();
     },
+
+    async countDocuments(companyId) {
+      const { Count = 0 } = await table
+        .build(QueryCommand)
+        .query({ partition: `COMPANY#${companyId}`, range: { beginsWith: 'DOC#' } })
+        .options({ select: 'COUNT', maxPages: Infinity })
+        .send();
+      return Count;
+    },
+
+    async getDocumentLimit(companyId) {
+      const { Item } = await Limits.build(GetItemCommand).key({ companyId }).send();
+      return Item ? (Item.documentsLimit ?? null) : PLANS.free.documents;
+    },
+
+    saveDocumentLimit: (companyId, limit, planAt) =>
+      ifConditionHolds(
+        Limits.build(PutItemCommand)
+          .item({ companyId, documentsLimit: limit ?? undefined, planAt })
+          .options({
+            condition: {
+              or: [
+                { attr: 'planAt', exists: false },
+                { attr: 'planAt', lte: planAt },
+              ],
+            },
+          })
+          .send(),
+      ),
 
     async getDocument(ref: DocumentRef): Promise<DocumentRecord | undefined> {
       return (await Document.build(GetItemCommand).key(ref).send()).Item;

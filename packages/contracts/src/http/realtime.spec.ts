@@ -38,6 +38,17 @@ describe('los contratos de tiempo real', () => {
     }
   });
 
+  it('LiveMessage: el uso del mes (el aviso del 80 %) y los estados de la saga del cupo', () => {
+    for (const message of [
+      { kind: 'usage', used: 40, limit: 50 },
+      { kind: 'questionnaire', questionnaireId: QNR, status: 'SUBMITTED' },
+      { kind: 'questionnaire', questionnaireId: QNR, status: 'NO_QUOTA' },
+    ]) {
+      expect(LiveMessage.safeParse(message).success).toBe(true);
+    }
+    expect(LiveMessage.safeParse({ kind: 'usage', used: 40, limit: 0 }).success).toBe(false);
+  });
+
   it('LiveMessage: un estado de otro kind, o un kind desconocido, no vale', () => {
     for (const message of [
       { kind: 'document', documentId: DOC, status: 'ANSWERED' },

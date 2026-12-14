@@ -71,6 +71,8 @@ describe('la lógica de documents', () => {
 
   it('listDocuments devuelve vistas y su nextCursor', async () => {
     const { deps } = fakeDeps();
+    // 26 documentos: un plan sin límite (en free serían 5).
+    await deps.saveDocumentLimit('acme', null, '2026-12-13T10:00:00.000Z');
     for (let i = 0; i < 26; i += 1) await startUpload(ana, body, deps);
 
     const page = await listDocuments(ana, undefined, deps);
@@ -79,5 +81,43 @@ describe('la lógica de documents', () => {
     expect(page.nextCursor).toBe(page.items[24]!.id);
     const rest = await listDocuments(ana, page.nextCursor!, deps);
     expect(rest).toMatchObject({ items: [expect.any(Object)], nextCursor: null });
+  });
+});
+
+describe('el límite de documentos del plan', () => {
+  it('free (sin límite guardado): 5 documentos; el sexto, 409 document-limit y no se crea', async () => {
+    const { deps, documents, presigned } = fakeDeps();
+    for (let i = 0; i < 5; i++) await startUpload(ana, body, deps);
+    await expect(startUpload(ana, body, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'document-limit',
+    });
+    expect(documents.size).toBe(5);
+    expect(presigned).toHaveLength(5);
+    // Cada empresa cuenta lo suyo.
+    await expect(startUpload(beto, body, deps)).resolves.toHaveProperty('document');
+  });
+
+  it('un plan sin límite de documentos (null) deja subir los que hagan falta', async () => {
+    const { deps, documents } = fakeDeps();
+    await deps.saveDocumentLimit('acme', null, '2026-12-13T10:00:00.000Z');
+    for (let i = 0; i < 7; i++) await startUpload(ana, body, deps);
+    expect(documents.size).toBe(7);
+  });
+
+  it('bajar de plan con más documentos de los que permite: no se borra nada y no deja subir más', async () => {
+    const { deps, documents } = fakeDeps();
+    await deps.saveDocumentLimit('acme', 50, '2026-12-13T10:00:00.000Z');
+    for (let i = 0; i < 7; i++) await startUpload(ana, body, deps);
+    await deps.saveDocumentLimit('acme', 5, '2026-12-13T11:00:00.000Z');
+    expect(documents.size).toBe(7);
+    await expect(startUpload(ana, body, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'document-limit',
+    });
+    // Borrando hasta quedar por debajo, se puede volver a subir.
+    const { items } = await listDocuments(ana, undefined, deps);
+    for (const { id } of items.slice(0, 3)) await deleteDocument(ana, id, deps);
+    await expect(startUpload(ana, body, deps)).resolves.toHaveProperty('document');
   });
 });

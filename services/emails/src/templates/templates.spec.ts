@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { escapeHtml } from './escape';
 import { invitationEmail } from './invitation';
+import { paymentFailedEmail, quotaWarningEmail, trialEndingEmail } from './plan';
 import { questionnaireReadyEmail } from './questionnaire-ready';
 
 const invitation = {
@@ -72,5 +73,60 @@ describe('las plantillas de los correos', () => {
     expect(email.html).toContain(
       'href="http://localhost:3000/api/emails/unsubscribe?token=abc.def"',
     );
+  });
+
+  it('la prueba que termina: esencial, con el plan, la fecha y hora (UTC) y el enlace al plan', () => {
+    const email = trialEndingEmail({
+      name: 'Ana',
+      plan: 'pro',
+      trialEndsAt: '2026-12-16T10:00:00.000Z',
+      planUrl: 'https://app.test/settings/plan',
+    });
+    expect(email.optional).toBe(false);
+    expect(email.subject).toBe('Tu prueba de Pro termina el 16 de diciembre de 2026');
+    expect(email.html).toContain('Hola, Ana:');
+    expect(email.html).toContain('16 de diciembre de 2026 a las 10:00 (UTC)');
+    expect(email.html).toContain('vuelve al plan Free');
+    expect(email.html).toContain('href="https://app.test/settings/plan"');
+  });
+
+  it('el cobro fallido: esencial, con el plan, cuándo y qué hacer', () => {
+    const email = paymentFailedEmail({
+      name: 'Ana',
+      plan: 'business',
+      attemptedAt: '2026-12-13T10:00:00.000Z',
+      planUrl: 'https://app.test/settings/plan',
+    });
+    expect(email.optional).toBe(false);
+    expect(email.subject).toBe('No pudimos cobrar tu plan Business');
+    expect(email.html).toContain('13 de diciembre de 2026');
+    expect(email.html).toContain('la tarjeta');
+    expect(email.html).toContain('href="https://app.test/settings/plan"');
+  });
+
+  it('el 80 % de las preguntas: opcional, con lo usado, el enlace al plan y el de baja', () => {
+    const email = quotaWarningEmail({
+      name: 'Ana',
+      used: 40,
+      limit: 50,
+      planUrl: 'https://app.test/settings/plan',
+      unsubscribeUrl: 'https://api.test/unsubscribe?token=t',
+    });
+    expect(email.optional).toBe(true);
+    expect(email.subject).toBe('Has usado el 80 % de tus preguntas de este mes');
+    expect(email.html).toContain('40 de 50 preguntas');
+    expect(email.html).toContain('200 preguntas más');
+    expect(email.html).toContain('href="https://api.test/unsubscribe?token=t"');
+  });
+
+  it('el nombre sale escapado también en los avisos del plan', () => {
+    const email = paymentFailedEmail({
+      name: '<b>Ana</b>',
+      plan: 'pro',
+      attemptedAt: '2026-12-13T10:00:00.000Z',
+      planUrl: 'https://app.test/settings/plan',
+    });
+    expect(email.html).toContain('&lt;b&gt;Ana&lt;/b&gt;');
+    expect(email.html).not.toContain('<b>Ana</b>');
   });
 });

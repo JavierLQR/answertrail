@@ -35,6 +35,7 @@ export async function invite(
 ): Promise<TeamInvite> {
   const { user: admin, companyName } = await currentAdmin(principal, deps);
   const now = deps.nowSeconds();
+  await checkSeats(principal.companyId, now, deps);
   // Los nombres viajan en UserInvited, para el correo ("Ana te invitó a Acme").
   const record: InviteRecord = {
     companyId: principal.companyId,
@@ -49,6 +50,25 @@ export async function invite(
     throw new HttpError(409, 'email-taken', 'Ese email ya tiene cuenta o una invitación pendiente');
   }
   return toView(record);
+}
+
+/**
+ * Las personas y las invitaciones vigentes ocupan un sitio del plan: lleno (o por encima, tras bajar
+ * de plan, que no quita a nadie) no se invita. ponytail: dos invitaciones en el mismo instante
+ * pueden pasar las dos (una persona de más); un contador en la transacción lo cerraría.
+ */
+async function checkSeats(companyId: string, now: number, deps: Deps): Promise<void> {
+  const limit = await deps.getSeatLimit(companyId);
+  if (limit === null) return;
+  const { users, invites } = await deps.listTeam(companyId);
+  const taken = users.length + invites.filter((pending) => pending.expiresAt >= now).length;
+  if (taken >= limit) {
+    throw new HttpError(
+      409,
+      'seat-limit',
+      `Tu plan permite ${limit} personas, contando las invitaciones pendientes: quita a alguien o cambia de plan`,
+    );
+  }
 }
 
 /** DELETE /team/invites/{email}. */

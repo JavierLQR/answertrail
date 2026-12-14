@@ -9,7 +9,7 @@ describe('quién pasa por cada ruta de questionnaires', () => {
   });
 
   it('las personas, admin o member, por todas', async () => {
-    const all = ['approve', 'cancel', 'export', 'get', 'list', 'review', 'upload'];
+    const all = ['approve', 'cancel', 'export', 'get', 'list', 'retry', 'review', 'upload'];
     expect(await routesFor('member', QuestionnairesController)).toEqual(all);
     expect(await routesFor('admin', QuestionnairesController)).toEqual(all);
   });

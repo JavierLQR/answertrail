@@ -16,6 +16,8 @@
 # 5. El secreto con que emails firma los enlaces de baja: /answertrail/<env>/emails/unsubscribe-secret
 #    (SecureString, 32 bytes al azar). Si ya existe no se toca: cambiarlo rompería los enlaces de los
 #    correos ya enviados.
+# 6. Las de Stripe, si están en .env (STRIPE_SECRET_KEY, de prueba, y STRIPE_WEBHOOK_SECRET):
+#    /answertrail/<env>/stripe, un SecureString con { secretKey, webhookSecret }. Se sobrescriben.
 #   bash scripts/secrets.sh dev
 # shellcheck source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -112,5 +114,29 @@ unsubscribe_secret() {
   echo "Secreto de las bajas de $ENV creado en SSM ($name)"
 }
 
+# Las dos de Stripe, en un JSON armado por Node desde el entorno (ningún valor en la línea de
+# órdenes). Solo de prueba: billing no acepta otras.
+stripe_keys() {
+  if [ -z "${STRIPE_SECRET_KEY:-}" ] || [ -z "${STRIPE_WEBHOOK_SECRET:-}" ]; then
+    echo "Sin STRIPE_SECRET_KEY y STRIPE_WEBHOOK_SECRET en .env: billing responderá 503 y el plan se cambia a mano (set-plan.sh)"
+    return
+  fi
+  case "$STRIPE_SECRET_KEY" in
+    sk_test_* | rk_test_*) ;;
+    *)
+      echo "STRIPE_SECRET_KEY no es de prueba (sk_test_… o rk_test_…): AnswerTrail solo cobra en modo test" >&2
+      exit 1
+      ;;
+  esac
+  STRIPE_SECRET_KEY=$STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET=$STRIPE_WEBHOOK_SECRET node -e '
+      const e = process.env;
+      process.stdout.write(JSON.stringify({ secretKey: e.STRIPE_SECRET_KEY,
+        webhookSecret: e.STRIPE_WEBHOOK_SECRET }))' >"$TMP/stripe.json"
+  aws_local ssm put-parameter --name "/answertrail/$ENV/stripe" --type SecureString --overwrite \
+    --value "file://$TMP/stripe.json" >/dev/null
+  echo "Claves de Stripe guardadas en SSM (/answertrail/$ENV/stripe)"
+}
+
 brevo_keys
 unsubscribe_secret
+stripe_keys

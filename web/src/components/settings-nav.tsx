@@ -9,6 +9,7 @@ const SECTIONS = [
   { href: '/settings/team', label: 'Equipo' },
   { href: '/settings/keys', label: 'Llaves de API' },
   { href: '/settings/webhook', label: 'Webhook' },
+  { href: '/settings/plan', label: 'Plan' },
 ];
 
 /** Las secciones de "Ajustes" (solo admin). */

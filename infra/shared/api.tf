@@ -13,6 +13,14 @@ locals {
     realtime       = { service = "notifications", public = false }
     webhook        = { service = "notifications", public = false }
     emails         = { service = "emails", public = true } # la baja: se abre desde un correo, sin sesión
+    usage          = { service = "usage", public = false }
+    billing        = { service = "billing", public = false }
+  }
+
+  # Una ruta sin sesión dentro de un prefijo que la pide: el webhook de Stripe no trae cookie (lo
+  # protege su firma). La ruta concreta gana a {proxy+}.
+  public_paths = {
+    "billing/webhook" = { service = "billing", prefix = "billing", path = "webhook" }
   }
 
   # Cada prefijo tiene dos recursos: /<prefijo> y /<prefijo>/{proxy+}, los dos con ANY.
@@ -23,6 +31,11 @@ locals {
     { for prefix, route in local.routes : "${prefix}/proxy" => merge(route, {
       resource_id = aws_api_gateway_resource.proxy[prefix].id
     }) },
+    { for key, route in local.public_paths : key => {
+      service     = route.service
+      public      = true
+      resource_id = aws_api_gateway_resource.public_path[key].id
+    } },
   )
 
   functions = "arn:aws:lambda:us-east-1:${data.aws_caller_identity.current.account_id}:function"
@@ -54,6 +67,13 @@ resource "aws_api_gateway_resource" "proxy" {
   rest_api_id = aws_api_gateway_rest_api.main.id
   parent_id   = aws_api_gateway_resource.prefix[each.key].id
   path_part   = "{proxy+}"
+}
+
+resource "aws_api_gateway_resource" "public_path" {
+  for_each    = local.public_paths
+  rest_api_id = aws_api_gateway_rest_api.main.id
+  parent_id   = aws_api_gateway_resource.prefix[each.value.prefix].id
+  path_part   = each.value.path
 }
 
 resource "aws_api_gateway_method" "endpoint" {
@@ -93,6 +113,7 @@ resource "aws_api_gateway_deployment" "main" {
   triggers = {
     redeployment = sha1(jsonencode([
       local.routes,
+      local.public_paths,
       [for key, integration in aws_api_gateway_integration.endpoint : integration.id],
       aws_api_gateway_authorizer.jwt.id,
     ]))

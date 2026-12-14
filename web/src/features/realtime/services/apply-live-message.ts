@@ -16,6 +16,7 @@ import {
   liveProgressKey,
   QUESTIONNAIRES_KEY,
   questionnaireKey,
+  USAGE_KEY,
 } from '@/lib/query-keys';
 
 type Paged<T> = InfiniteData<{ items: T[]; nextCursor: string | null }>;
@@ -32,6 +33,8 @@ export function handleLiveData(client: QueryClient, data: unknown): QueryKey[] {
       return applyQuestionnaire(client, message);
     case 'question':
       return applyQuestion(client, message);
+    case 'usage':
+      return [USAGE_KEY]; // pasó del 80 %: el uso se vuelve a pedir
   }
 }
 

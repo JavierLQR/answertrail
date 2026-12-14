@@ -121,3 +121,21 @@ describe('el bundle del authorizer de accounts', () => {
     expect(bundle).not.toContain('NestFactory');
   });
 });
+
+describe('el bundle de limits de accounts (los límites del plan)', () => {
+  it('carga y responde a un lote vacío sin fallos', async () => {
+    Object.assign(process.env, {
+      QUEUE_URL: 'http://127.0.0.1:1/000000000000/no-existe',
+      DLQ_URL: 'http://127.0.0.1:1/000000000000/no-existe-dlq',
+    });
+    const limits = createRequire(import.meta.url)('../dist/limits/index.js').handler as (
+      event: unknown,
+    ) => Promise<unknown>;
+    await expect(limits({ Records: [] })).resolves.toEqual({ batchItemFailures: [] });
+  });
+
+  it('no lleva Nest dentro', () => {
+    const bundle = readFileSync(new URL('../dist/limits/index.js', import.meta.url), 'utf8');
+    expect(bundle).not.toContain('NestFactory');
+  });
+});

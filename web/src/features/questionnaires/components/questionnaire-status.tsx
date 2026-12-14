@@ -7,6 +7,8 @@ type Variant = 'default' | 'secondary' | 'destructive' | 'outline';
 const STATUS: Record<QuestionnaireView['status'], [string, Variant]> = {
   PENDING: ['En cola', 'secondary'],
   PARSING: ['Leyendo', 'secondary'],
+  SUBMITTED: ['Esperando cupo', 'secondary'],
+  NO_QUOTA: ['Sin cupo', 'destructive'],
   ANSWERING: ['Respondiendo', 'secondary'],
   READY: ['Listo', 'default'],
   APPROVED: ['Aprobado', 'default'],
@@ -14,6 +16,7 @@ const STATUS: Record<QuestionnaireView['status'], [string, Variant]> = {
 };
 
 const QUESTION_STATUS: Record<QuestionView['status'], [string, Variant]> = {
+  HELD: ['Esperando cupo', 'secondary'],
   PENDING: ['Pendiente', 'secondary'],
   WAITING: ['Esperando la cuota de la IA', 'outline'],
   ANSWERED: ['Respondida', 'default'],

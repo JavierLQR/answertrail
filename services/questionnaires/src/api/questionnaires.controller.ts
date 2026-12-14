@@ -33,6 +33,7 @@ import {
   exportQuestionnaire,
   getQuestionnaire,
   listQuestionnaires,
+  retryQuestionnaire,
   reviewQuestion,
   startUpload,
 } from '../domain/questionnaires';
@@ -82,6 +83,16 @@ export class QuestionnairesController {
     @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
   ): Promise<void> {
     await cancelUpload(user, id, await getDeps());
+  }
+
+  /** Uno "sin cupo" vuelve a pedirlo (tras comprar el paquete). */
+  @Post(':id/retry')
+  @HttpCode(200)
+  async retry(
+    @CurrentUser() user: Principal,
+    @Param('id', new ZodPipe(QuestionnaireId, 'invalid-id')) id: string,
+  ): Promise<QuestionnaireView> {
+    return retryQuestionnaire(user, id, await getDeps());
   }
 
   /** Una persona corrige o acepta la respuesta de una pregunta. */

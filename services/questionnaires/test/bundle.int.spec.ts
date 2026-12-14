@@ -58,8 +58,19 @@ describe('el bundle de la API de questionnaires', () => {
 
 describe('los bundles de los workers de questionnaires', () => {
   // Solo la API usa Nest: si un worker lo arrastra, pesa megas de más y arranca más lento.
-  it.each(['parser', 'relay', 'results'])('el %s no lleva Nest dentro', (name) => {
+  it.each(['parser', 'relay', 'results', 'quota'])('el %s no lleva Nest dentro', (name) => {
     const bundle = readFileSync(new URL(`../dist/${name}/index.js`, import.meta.url), 'utf8');
     expect(bundle).not.toContain('NestFactory');
+  });
+
+  it('quota (la saga) carga y responde a un lote vacío sin fallos', async () => {
+    Object.assign(process.env, {
+      QUEUE_URL: 'http://127.0.0.1:1/000000000000/no-existe',
+      DLQ_URL: 'http://127.0.0.1:1/000000000000/no-existe-dlq',
+    });
+    const quota = createRequire(import.meta.url)('../dist/quota/index.js').handler as (
+      event: unknown,
+    ) => Promise<unknown>;
+    await expect(quota({ Records: [] })).resolves.toEqual({ batchItemFailures: [] });
   });
 });

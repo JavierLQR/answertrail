@@ -1,7 +1,9 @@
 import type { UploadTicket } from '@answertrail/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { uploadDocument } from './upload-document';
+import { ApiError } from '@/lib/api';
+
+import { uploadDocument, uploadErrorText } from './upload-document';
 
 const ticket: UploadTicket = {
   document: {
@@ -38,5 +40,17 @@ describe('uploadDocument', () => {
       uploadDocument({ name: 'foto.png', size: 3 } as File, deps, () => {}),
     ).rejects.toThrow('Solo se aceptan PDF');
     expect(deps.createUpload).not.toHaveBeenCalled();
+  });
+});
+
+describe('uploadErrorText', () => {
+  it('el plan no admite más documentos: su texto; un error nuestro (el archivo), el suyo', () => {
+    expect(uploadErrorText(new ApiError(409, 'document-limit'))).toBe(
+      'Tu plan no admite más documentos: borra alguno o cambia de plan.',
+    );
+    expect(uploadErrorText(new ApiError(500, 'internal'))).toBe(
+      'No se pudo preparar la subida. Inténtalo de nuevo.',
+    );
+    expect(uploadErrorText(new Error('El archivo no es un PDF.'))).toBe('El archivo no es un PDF.');
   });
 });

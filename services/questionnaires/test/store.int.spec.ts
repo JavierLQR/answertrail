@@ -80,7 +80,10 @@ async function answering(total: number) {
     questionnaire,
     Array.from({ length: total }, (_, i) => ({ row: i + 2, text: `Pregunta ${i + 1}` })),
   );
-  await store.startAnswering(ref(questionnaire), total);
+  // La saga: espera cupo, hay cupo y sus preguntas salen a responderse.
+  await store.submitQuestionnaire(ref(questionnaire), total);
+  await store.startAnswering(ref(questionnaire));
+  await store.releaseQuestions(ref(questionnaire));
   return questionnaire;
 }
 
@@ -167,7 +170,7 @@ describe('el almacén de questionnaires', () => {
       questionId: '0001',
       row: 2,
       text: 'Pregunta 1',
-      status: 'PENDING',
+      status: 'HELD', // retenida hasta que haya cupo (fase 3)
       companyId: 'acme',
       // El relay los pone en el sobre de QuestionReceived sin leer la cabecera.
       correlationId: questionnaire.correlationId,
@@ -322,6 +325,38 @@ describe('el almacén de questionnaires', () => {
     await expect(store.approveQuestionnaire(ref(pending), 'u_beto', at)).resolves.toBeUndefined();
   });
 
+  it('la saga: SUBMITTED → NO_QUOTA → SUBMITTED → ANSWERING, y sus preguntas HELD → PENDING una vez', async () => {
+    const questionnaire = aQuestionnaire({ status: 'PARSING' });
+    await store.createQuestionnaire(questionnaire);
+    await store.saveQuestions(questionnaire, [
+      { row: 2, text: '¿MFA?' },
+      { row: 3, text: '¿Copias?' },
+    ]);
+    const qref = ref(questionnaire);
+    await expect(store.submitQuestionnaire(qref, 2)).resolves.toBe(true);
+    // Sin cupo, y vuelta a pedirlo.
+    await expect(store.startAnswering(qref)).resolves.toBe(true);
+    await expect(store.blockQuestionnaire(qref, 0)).resolves.toBe(false); // ya no espera cupo
+    const other = aQuestionnaire({ status: 'PARSING' });
+    await store.createQuestionnaire(other);
+    await store.submitQuestionnaire(ref(other), 1);
+    await expect(store.blockQuestionnaire(ref(other), 7)).resolves.toBe(true);
+    await expect(store.getQuestionnaire(ref(other))).resolves.toMatchObject({
+      status: 'NO_QUOTA',
+      quotaAvailable: 7,
+    });
+    await expect(store.resubmitQuestionnaire(ref(other))).resolves.toMatchObject({
+      status: 'SUBMITTED',
+    });
+    await expect(store.resubmitQuestionnaire(ref(other))).resolves.toBeUndefined();
+    // Soltar: de otra empresa, nada; dos veces, la segunda no suelta ninguna.
+    await expect(store.releaseQuestions({ ...qref, companyId: 'otra' })).resolves.toBe(0);
+    await expect(store.releaseQuestions(qref)).resolves.toBe(2);
+    await expect(store.releaseQuestions(qref)).resolves.toBe(0);
+    const questions = await store.getQuestions(qref.questionnaireId, { consistent: true });
+    expect(questions.map((q) => q.status)).toEqual(['PENDING', 'PENDING']);
+  });
+
   it('reclamar, empezar y fallar: cada paso solo desde su estado', async () => {
     const questionnaire = aQuestionnaire();
     await store.createQuestionnaire(questionnaire);
@@ -329,7 +364,7 @@ describe('el almacén de questionnaires', () => {
     const claimed = await store.claimQuestionnaire(ref(questionnaire));
     expect(claimed).toMatchObject({ status: 'PARSING' });
     expect(claimed?.expiresAt).toBeUndefined();
-    await expect(store.startAnswering(ref(questionnaire), 3)).resolves.toBe(true);
+    await expect(store.submitQuestionnaire(ref(questionnaire), 3)).resolves.toBe(true);
     await expect(store.claimQuestionnaire(ref(questionnaire))).resolves.toBeUndefined();
     await expect(store.failQuestionnaire(ref(questionnaire), 'tarde')).resolves.toBe(false);
 

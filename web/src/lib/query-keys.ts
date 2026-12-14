@@ -6,3 +6,5 @@ export const QUESTIONNAIRES_KEY = ['questionnaires'];
 export const questionnaireKey = (id: string) => [...QUESTIONNAIRES_KEY, id];
 /** El avance del indexado de un documento: solo lo escriben los avisos en vivo. */
 export const liveProgressKey = (documentId: string) => ['live-progress', documentId];
+/** El uso del mes (GET /usage): lo pide la página del plan y lo refresca el aviso del 80 %. */
+export const USAGE_KEY = ['usage'];

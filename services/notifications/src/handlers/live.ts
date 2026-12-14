@@ -29,6 +29,9 @@ export const handler = onEvent(
     QuestionnaireReady: live,
     QuestionnaireApproved: live,
     QuestionnaireFailed: live,
+    QuestionnaireSubmitted: live,
+    QuestionnaireOutOfQuota: live,
+    QuotaWarning: live,
   },
   { sqs: new SQSClient(awsClientConfig()), queueUrl: config.QUEUE_URL, dlqUrl: config.DLQ_URL },
 );

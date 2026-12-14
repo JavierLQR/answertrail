@@ -2,7 +2,13 @@ import type { Principal } from '@answertrail/auth';
 import { describe, expect, it } from 'vitest';
 
 import { fakeDeps } from './fake-deps';
-import { cancelUpload, getQuestionnaire, listQuestionnaires, startUpload } from './questionnaires';
+import {
+  cancelUpload,
+  getQuestionnaire,
+  listQuestionnaires,
+  retryQuestionnaire,
+  startUpload,
+} from './questionnaires';
 
 const ana: Principal = { userId: 'u_ana', companyId: 'acme', role: 'admin' };
 const beto: Principal = { userId: 'u_beto', companyId: 'beta', role: 'admin' };
@@ -63,7 +69,9 @@ describe('la lógica de la API de questionnaires', () => {
       { row: 2, text: '¿MFA?' },
       { row: 3, text: '¿Copias?' },
     ]);
-    await deps.startAnswering(ref, 2);
+    await deps.submitQuestionnaire(ref, 2);
+    await deps.startAnswering(ref);
+    await deps.releaseQuestions(ref);
     await deps.recordAnswer(ref, '0001', {
       status: 'ANSWERED',
       answer: 'Sí',
@@ -123,6 +131,22 @@ describe('la lógica de la API de questionnaires', () => {
     expect(list.items.map((item) => item.id)).toEqual([done.questionnaire.id]);
     // Las personas siguen viendo los dos.
     expect((await listQuestionnaires(ana, undefined, deps)).items).toHaveLength(2);
+  });
+
+  it('retryQuestionnaire: uno sin cupo vuelve a esperar cupo; en otro estado, 409; de otra empresa, 404', async () => {
+    const { deps, questionnaires } = fakeDeps();
+    const { questionnaire } = await startUpload(ana, { fileName: 'a.xlsx', size: 1 }, deps);
+    questionnaires.get(`acme/${questionnaire.id}`)!.status = 'NO_QUOTA';
+    await expect(retryQuestionnaire(ana, questionnaire.id, deps)).resolves.toMatchObject({
+      status: 'SUBMITTED',
+    });
+    await expect(retryQuestionnaire(ana, questionnaire.id, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'questionnaire-not-blocked',
+    });
+    await expect(retryQuestionnaire(beto, questionnaire.id, deps)).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it('cancelUpload: borra uno que sigue esperando su archivo; ya empezado, 409; de otra empresa, 404', async () => {

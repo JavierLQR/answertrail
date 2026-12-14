@@ -12,6 +12,7 @@ import { item } from 'dynamodb-toolbox/schema/item';
 import { number } from 'dynamodb-toolbox/schema/number';
 import { string } from 'dynamodb-toolbox/schema/string';
 import { Table } from 'dynamodb-toolbox/table';
+import { QueryCommand } from 'dynamodb-toolbox/table/actions/query';
 import { prefix } from 'dynamodb-toolbox/transformers/prefix';
 
 import type { Contact, SendRecord, SendStatus } from '../domain/types';
@@ -56,7 +57,13 @@ export function createEmailsStore(doc: DynamoDBDocumentClient, tableName: string
     schema: item({
       companyId: string().key().savedAs('PK').transform(prefix('COMPANY')),
       eventId: string().key().savedAs('SK').transform(prefix('SEND')),
-      template: string().enum('invitation', 'questionnaire-ready'),
+      template: string().enum(
+        'invitation',
+        'questionnaire-ready',
+        'trial-ending',
+        'payment-failed',
+        'quota-warning',
+      ),
       to: string(),
       status: string().enum(...STATUSES),
       reason: string().optional(),
@@ -99,6 +106,20 @@ export function createEmailsStore(doc: DynamoDBDocumentClient, tableName: string
       if (!Item || Item.removedAt || !Item.email || !Item.name || !Item.role) return undefined;
       const { email, name, role, unsubscribedAt } = Item;
       return { companyId, userId, email, name, role, ...(unsubscribedAt && { unsubscribedAt }) };
+    },
+
+    async listAdmins(companyId: string): Promise<Contact[]> {
+      const { Items = [] } = await table
+        .build(QueryCommand)
+        .entities(ContactItem)
+        .query({ partition: `COMPANY#${companyId}`, range: { beginsWith: 'CONTACT#' } })
+        .options({ maxPages: Infinity })
+        .send();
+      return Items.flatMap(({ userId, email, name, role, unsubscribedAt, removedAt }) =>
+        role === 'admin' && !removedAt && email && name
+          ? [{ companyId, userId, email, name, role, ...(unsubscribedAt && { unsubscribedAt }) }]
+          : [],
+      );
     },
 
     /** Da de baja a un contacto de los correos opcionales. false si ya no es contacto. */

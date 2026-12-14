@@ -16,9 +16,12 @@ export type QuestionnaireId = z.infer<typeof QuestionnaireId>;
 export const QuestionId = z.string().regex(/^\d{4}$/, 'id de pregunta no válido');
 
 /** PENDING (esperando el archivo) → PARSING → ANSWERING → READY → APPROVED, o FAILED. */
+// SUBMITTED: leído, esperando cupo; NO_QUOTA: sin cupo (fase 3).
 export const QuestionnaireStatus = z.enum([
   'PENDING',
   'PARSING',
+  'SUBMITTED',
+  'NO_QUOTA',
   'ANSWERING',
   'READY',
   'APPROVED',
@@ -26,8 +29,18 @@ export const QuestionnaireStatus = z.enum([
 ]);
 export type QuestionnaireStatus = z.infer<typeof QuestionnaireStatus>;
 
-/** PENDING (o WAITING, esperando la cuota de Gemini) → ANSWERED o TO_REVIEW → REVIEWED. */
-export const QuestionStatus = z.enum(['PENDING', 'WAITING', 'ANSWERED', 'TO_REVIEW', 'REVIEWED']);
+/**
+ * HELD (retenida hasta que haya cupo, fase 3) → PENDING (o WAITING, esperando la cuota de Gemini) →
+ * ANSWERED o TO_REVIEW → REVIEWED.
+ */
+export const QuestionStatus = z.enum([
+  'HELD',
+  'PENDING',
+  'WAITING',
+  'ANSWERED',
+  'TO_REVIEW',
+  'REVIEWED',
+]);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
 
 /** De dónde sale una respuesta: el documento y la página (los arma el sistema, nunca el modelo). */
@@ -67,6 +80,8 @@ export const QuestionnaireView = z.object({
   /** Quién lo aprobó, y cuándo (null mientras no está aprobado). */
   approvedBy: z.string().nullable(),
   approvedAt: z.iso.datetime().nullable(),
+  /** Sin cupo (NO_QUOTA): cuántas preguntas quedaban este mes, para decir cuántas faltan. */
+  quotaAvailable: z.number().int().nonnegative().optional(),
 });
 export type QuestionnaireView = z.infer<typeof QuestionnaireView>;
 

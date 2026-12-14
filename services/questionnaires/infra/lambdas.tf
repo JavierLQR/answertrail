@@ -172,3 +172,29 @@ module "results" {
     resources = [aws_dynamodb_table.questionnaires.arn]
   }]
 }
+
+# La saga del cupo (fase 3): la respuesta de usage. Con cupo, la cabecera pasa a ANSWERING y las
+# preguntas de HELD a PENDING; sin él, NO_QUOTA.
+module "quota" {
+  source     = "../../../infra/modules/event-consumer"
+  name       = "answertrail-questionnaires-quota-${local.environment}"
+  source_dir = "${path.module}/../dist/quota"
+
+  bus_name = data.aws_cloudwatch_event_bus.main.name
+  event_pattern = jsonencode({
+    source        = ["answertrail.usage"]
+    "detail-type" = ["QuotaReserved", "QuotaRejected"]
+  })
+  alarm_topic_arn = data.aws_sns_topic.alarms.arn
+
+  environment = {
+    TABLE_NAME              = aws_dynamodb_table.questionnaires.name
+    POWERTOOLS_SERVICE_NAME = "questionnaires"
+  }
+
+  policy_statements = [{
+    # Leer la cabecera y sus preguntas retenidas, y cambiar sus estados.
+    actions   = ["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.questionnaires.arn]
+  }]
+}

@@ -71,6 +71,8 @@ export interface Deps {
     companyId: string,
     userId: string,
   ): Promise<{ user: UserRecord; companyName: string } | undefined>;
+  /** El límite de personas de su plan (null: sin límite); sin PlanChanged aún, el de free. */
+  getSeatLimit(companyId: string): Promise<number | null>;
   /** Las personas y las invitaciones de la empresa (A2). */
   listTeam(companyId: string): Promise<{ users: UserRecord[]; invites: InviteRecord[] }>;
   /**

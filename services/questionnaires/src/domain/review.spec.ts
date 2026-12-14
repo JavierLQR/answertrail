@@ -33,7 +33,9 @@ async function ready(status: QuestionnaireRecord['status'] = 'READY') {
     { row: 3, text: '¿Copias?' },
     { row: 4, text: '¿Cifrado?' },
   ]);
-  await fake.deps.startAnswering(ref, 3);
+  await fake.deps.submitQuestionnaire(ref, 3);
+  await fake.deps.startAnswering(ref);
+  await fake.deps.releaseQuestions(ref);
   await fake.deps.recordAnswer(ref, '0001', { status: 'ANSWERED', answer: 'Sí', citations: [] });
   await fake.deps.recordAnswer(ref, '0002', {
     status: 'TO_REVIEW',

@@ -20,6 +20,7 @@ import { friendlyError as friendly } from '@/lib/friendly-error';
 import { useDeleteDocument } from '../mutations/use-delete-document';
 import { useUploadDocument } from '../mutations/use-upload-document';
 import { useDocuments } from '../queries/use-documents';
+import { uploadErrorText } from '../services/upload-document';
 import { DocumentStatus } from './document-status';
 
 const formatSize = (bytes: number) =>
@@ -79,7 +80,7 @@ export function DocumentsPage() {
       <UploadProgress progress={upload.progress} />
       {upload.error && (
         <p role="alert" className="text-sm text-destructive">
-          {friendly(upload.error, 'No se pudo preparar la subida. Inténtalo de nuevo.')}
+          {uploadErrorText(upload.error)}
         </p>
       )}
       {remove.error && (

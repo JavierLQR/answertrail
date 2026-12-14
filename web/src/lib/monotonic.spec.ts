@@ -93,6 +93,25 @@ describe('los GET no hacen retroceder lo que trajeron los avisos', () => {
     });
   });
 
+  it('"sin cupo" y "esperando cupo" van a la par: un reintento vuelve a esperar, y un GET más nuevo manda', () => {
+    const noQuota: QuestionnaireDetail = {
+      questionnaire: header({ status: 'NO_QUOTA', done: 0 }),
+      questions: [],
+    };
+    const retried: QuestionnaireDetail = {
+      questionnaire: header({ status: 'SUBMITTED', done: 0 }),
+      questions: [],
+    };
+    expect(keepQuestionnaireAhead(noQuota, retried).questionnaire.status).toBe('SUBMITTED');
+    expect(keepQuestionnaireAhead(retried, noQuota).questionnaire.status).toBe('NO_QUOTA');
+    // Pero una vez respondiendo, un GET viejo "esperando cupo" no lo devuelve atrás.
+    const answering: QuestionnaireDetail = {
+      questionnaire: header({ status: 'ANSWERING', done: 0 }),
+      questions: [],
+    };
+    expect(keepQuestionnaireAhead(answering, retried).questionnaire.status).toBe('ANSWERING');
+  });
+
   it('la lista de cuestionarios: el estado no retrocede, y "hechas" no baja mientras se responde', () => {
     const before = pages([header({ done: 2, total: 3 }), header({ id: 'q_2', status: 'READY' })]);
     const fetched = pages([

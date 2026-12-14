@@ -58,8 +58,19 @@ describe('el bundle de la API de documents', () => {
 
 describe('los bundles de los workers de documents', () => {
   // Solo la API usa Nest: si un worker lo arrastra, pesa megas de más y arranca más lento.
-  it.each(['extractor', 'relay', 'indexed'])('el %s no lleva Nest dentro', (name) => {
+  it.each(['extractor', 'relay', 'indexed', 'limits'])('el %s no lleva Nest dentro', (name) => {
     const bundle = readFileSync(new URL(`../dist/${name}/index.js`, import.meta.url), 'utf8');
     expect(bundle).not.toContain('NestFactory');
+  });
+
+  it('limits (los límites del plan) carga y responde a un lote vacío sin fallos', async () => {
+    Object.assign(process.env, {
+      QUEUE_URL: 'http://127.0.0.1:1/000000000000/no-existe',
+      DLQ_URL: 'http://127.0.0.1:1/000000000000/no-existe-dlq',
+    });
+    const limits = createRequire(import.meta.url)('../dist/limits/index.js').handler as (
+      event: unknown,
+    ) => Promise<unknown>;
+    await expect(limits({ Records: [] })).resolves.toEqual({ batchItemFailures: [] });
   });
 });

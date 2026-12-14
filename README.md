@@ -8,7 +8,7 @@ revisa, aprueba y exporta, y el sistema de la empresa recibe un webhook firmado.
 Son microservicios serverless en AWS, que se hablan por eventos y se despliegan con Terraform. Todo
 corre en LocalStack.
 
-> **Estado:** fases 1 y 2 completas. Ya funcionan el login con Google, la sesión en
+> **Estado:** fases 1, 2 y 3 completas. Ya funcionan el login con Google, la sesión en
 > cookies, los documentos (subir un PDF, sacar su texto página por página e indexarlo en Pinecone
 > con los embeddings de Gemini) y los cuestionarios: subir un Excel o CSV, leer sus preguntas y
 > responder cada una con la IA, citando documento y página, o dejarla por revisar con el motivo.
@@ -16,9 +16,11 @@ corre en LocalStack.
 > revisar, aprueba y descarga el Excel del cliente respondido. Un admin invita a su equipo, crea
 > llaves de API para sus sistemas y registra el webhook de su empresa: al aprobar, su sistema
 > recibe un aviso firmado y se lleva el Excel con su llave. Las invitaciones y el aviso de
-> "cuestionario listo" llegan por correo (Brevo). El diseño completo está en
-> [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md), y las decisiones,
-> en [docs/adr](docs/adr).
+> "cuestionario listo" llegan por correo (Brevo). Cada empresa tiene un plan (Free, Pro, Business,
+> Enterprise) con sus límites: un cuestionario solo se responde si hay cupo para todas sus
+> preguntas, y el admin paga con Stripe en modo test (o cambia el plan a mano). El diseño
+> completo está en [docs/design/2026-12-13-answertrail.md](docs/design/2026-12-13-answertrail.md),
+> y las decisiones, en [docs/adr](docs/adr).
 
 ## Arrancar en local
 
@@ -35,10 +37,13 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
      Sandbox de Pusher es gratis): sin ellas, la web se actualiza con "Actualizar";
    - `BREVO_API_KEY` y `BREVO_SENDER_EMAIL` (opcionales; el plan gratis de Brevo basta): sin
      ellas, los correos quedan apuntados sin enviarse. En dev van en sandbox.
+   - `STRIPE_SECRET_KEY` y `STRIPE_WEBHOOK_SECRET` (opcionales, solo de prueba: `sk_test_…`): sin
+     ellas, "Ajustes → Plan" dice que los cobros no están configurados y el plan se cambia a mano.
+     Con ellas, `bash scripts/stripe-setup.sh` crea los productos, los precios y el portal.
 2. `npm install`
 3. `npm run up`: levanta LocalStack en el puerto 4566, crea las claves de las sesiones y despliega
-   la infra compartida, `accounts`, `documents`, `answering`, `questionnaires`, `notifications` y
-   `emails` (y el índice de Pinecone, si hay clave). Si tu LocalStack ya tenía personas de antes de
+   la infra compartida, `accounts`, `documents`, `answering`, `questionnaires`, `notifications`,
+   `emails`, `usage` y `billing` (y el índice de Pinecone, si hay clave). Si tu LocalStack ya tenía personas de antes de
    la fase 2, `npm run publish-users -- dev` se las da a conocer a `emails`.
 4. Da de alta tu empresa, con el email con el que entrarás en Google:
    `npm run company -- dev <id> "<empresa>" <tu email> "<tu nombre>"`
@@ -49,17 +54,30 @@ Necesitas Docker, Node 24, Terraform ≥ 1.10, la CLI de AWS y un token de Local
    con "Actualizar". Corrige o acepta las que quedaron por revisar, pulsa "Aprobar" y "Descargar
    Excel": es el archivo del cliente con la respuesta, la evidencia y el estado de cada pregunta.
 6. Como admin, en "Ajustes": invita a tu equipo (entran con Google con ese email), crea una llave
-   de API y registra el webhook de tu empresa. Con [acme-webhooks](#repos-relacionados) desplegado,
-   aprobar un cuestionario hace que su receptor reciba el aviso y su worker guarde el Excel.
+   de API y registra el webhook de tu empresa. En Free solo cabe una persona: para invitar, cambia
+   antes el plan (paso 7, por ejemplo `bash scripts/set-plan.sh dev <id> pro`). Con
+   [acme-webhooks](#repos-relacionados) desplegado, aprobar un cuestionario hace que su receptor
+   reciba el aviso y su worker guarde el Excel.
+7. En "Ajustes → Plan" ves el plan, lo usado este mes y el coste estimado de la IA. Una empresa
+   empieza en Free (50 preguntas al mes, 5 documentos, 1 persona). Sin claves de Stripe, cambia el
+   plan a mano: `bash scripts/set-plan.sh dev <id> business`. Con ellas, paga desde la web (Pro trae
+   14 días de prueba sin tarjeta) y deja la Stripe CLI reenviando los webhooks:
+   `stripe listen --forward-to <URL del API>/billing/webhook`. Un ajuste no se hace por API: en el
+   Dashboard de Stripe (Billing → Revenue recovery → Retries), que la suscripción se cancele cuando
+   fallen todos los reintentos de cobro; así un pago fallido acaba en Free. Un cuestionario con más
+   preguntas de las que quedan se queda "sin cupo" (la página dice cuántas faltan): compra el
+   paquete de 200 y pulsa "Reintentar".
 
 Los atajos llaman a los scripts de `scripts/`, que es donde está explicado cada paso. Desplegar un
 solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answering`,
-`questionnaires`, `notifications`, `emails`).
+`questionnaires`, `notifications`, `emails`, `usage`, `billing`).
 
 **Comprobar el código:**
 - `npm run check`: formato, lint, tipos, tests, Knip y jscpd.
 - `npm run test:int -- <servicio>` (`accounts`, `documents`, `answering`, `questionnaires`,
-  `notifications` o `emails`): los tests de integración contra tu LocalStack ya desplegado. Al
+  `notifications`, `emails`, `usage` o `billing`): los tests de integración contra tu LocalStack
+  ya desplegado (los de `questionnaires` y `billing` recorren también la saga del cupo, el plan a
+  mano y los webhooks de Stripe firmados). Al
   terminar borran lo que crearon, salvo sus empresas `it-…` en `accounts` y sus cuestionarios (que
   todavía no se pueden borrar).
 - **Correos de verdad:** en dev, Brevo va en sandbox y no entrega. Para ver uno en tu bandeja,
@@ -105,6 +123,12 @@ solo stack: `npm run deploy -- documents dev` (o `shared`, `accounts`, `answerin
 8. **Correos.** `emails` escucha al equipo (`accounts` publica invitaciones, altas y bajas desde su
    relay) y los cuestionarios listos, y manda los correos por Brevo, una vez por evento. Los
    opcionales llevan un enlace de baja firmado.
+9. **Planes y cuotas.** Antes de responder un cuestionario, una saga pide el cupo: `questionnaires`
+   publica `QuestionnaireSubmitted`, `usage` reserva todas sus preguntas (del mes y, si no llegan,
+   de los créditos del paquete) o ninguna, y contesta `QuotaReserved` o `QuotaRejected`. `billing`
+   es el único que habla con Stripe (Checkout, el portal y sus webhooks firmados) y publica los
+   cambios de plan, que `documents` y `accounts` usan para limitar documentos y personas. Ver los
+   ADR 0013 y 0014.
 
 ## Microservicios
 

@@ -2,7 +2,7 @@
 import type { MemberRole } from '@answertrail/contracts';
 
 import { escapeHtml, oneLine } from './escape';
-import { button, type Email, layout } from './layout';
+import { button, type Email, layout, longDateTime } from './layout';
 
 const ROLES: Record<MemberRole, string> = { admin: 'como admin', member: 'como miembro' };
 
@@ -17,12 +17,8 @@ export function invitationEmail(input: {
   const subject = inviterName
     ? `${inviterName} te invitó a ${companyName} en AnswerTrail`
     : `Te invitaron a ${companyName} en AnswerTrail`;
-  // Con la hora y la zona: una fecha sola engaña a quien está en otro huso (caduca a esa hora).
-  const expires = `${new Date(input.expiresAt).toLocaleString('es', {
-    dateStyle: 'long',
-    timeStyle: 'short',
-    timeZone: 'UTC',
-  })} (UTC)`;
+  // Con la hora y la zona: caduca a esa hora.
+  const expires = longDateTime(input.expiresAt);
   const who = inviterName ? `${escapeHtml(inviterName)} te invitó` : 'Te invitaron';
   return {
     subject: oneLine(subject),

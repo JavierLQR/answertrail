@@ -1,0 +1,23 @@
+# El servicio billing: su build y su Terraform. Se lanza solo si cambia algo que le afecta.
+name: billing
+
+on:
+  pull_request:
+    paths: &paths
+      - services/billing/**
+      - packages/**
+      - infra/modules/**
+      - scripts/build-lambdas.mjs
+      - package-lock.json
+      - .github/workflows/billing.yml
+      - .github/workflows/ci-service.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci-service.yml
+    with:
+      workspace: services/billing
+      infra: services/billing/infra

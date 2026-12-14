@@ -30,6 +30,15 @@ export interface DocumentsStore {
   ): Promise<{ items: DocumentRecord[]; nextCursor: string | null }>;
   /** false si no existía. */
   removeDocument(ref: DocumentRef): Promise<boolean>;
+  /** Cuántos documentos tiene la empresa, en cualquier estado. */
+  countDocuments(companyId: string): Promise<number>;
+  /** El límite de documentos de su plan (null: sin límite); sin PlanChanged aún, el de free. */
+  getDocumentLimit(companyId: string): Promise<number | null>;
+  /**
+   * Guarda el límite que trae un PlanChanged, salvo que ya haya uno más nuevo (`planAt`, su
+   * occurredAt): un reintento de SQS puede llegar después del cambio siguiente. false si no.
+   */
+  saveDocumentLimit(companyId: string, limit: number | null, planAt: string): Promise<boolean>;
   /** PENDING o EXTRACTING → EXTRACTING, sin caducidad. undefined si no estaba en esos estados. */
   claimDocument(ref: DocumentRef): Promise<DocumentRecord | undefined>;
   /** EXTRACTING → INDEXING. false si ya no estaba en EXTRACTING. */
@@ -55,7 +64,12 @@ export type IndexedDeps = Pick<DocumentsStore, 'markIndexed' | 'failIndexing'>;
 /** Lo que necesita la API: la tabla, los archivos, y de dónde salen los ids y la hora. */
 export type DocumentsDeps = Pick<
   DocumentsStore,
-  'createDocument' | 'getDocument' | 'listDocuments' | 'removeDocument'
+  | 'createDocument'
+  | 'getDocument'
+  | 'listDocuments'
+  | 'removeDocument'
+  | 'countDocuments'
+  | 'getDocumentLimit'
 > &
   Pick<DocumentFiles, 'presignUpload' | 'removeFiles'> & {
     newDocumentId(): string;

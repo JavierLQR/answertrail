@@ -17,7 +17,8 @@ export type SendStatus = 'SENDING' | 'SENT' | 'SANDBOX' | 'SKIPPED' | 'FAILED';
 export type SendRecord = {
   companyId: string;
   eventId: string;
-  template: 'invitation' | 'questionnaire-ready';
+  template:
+    'invitation' | 'questionnaire-ready' | 'trial-ending' | 'payment-failed' | 'quota-warning';
   to: string;
   status: SendStatus;
   /** Por qué no salió: no-key, no-contact, unsubscribed, o el error de Brevo. */
@@ -58,6 +59,8 @@ export interface EmailsDeps {
   /** Lo deja como quitado (una lápida): un UserJoined que llegue tarde no lo vuelve a dar de alta. */
   removeContact(companyId: string, userId: string, removedAt: string): Promise<void>;
   getContact(companyId: string, userId: string): Promise<Contact | undefined>;
+  /** Los admins de la empresa que siguen en ella (los avisos del plan van a ellos). */
+  listAdmins(companyId: string): Promise<Contact[]>;
   /**
    * Reserva el correo de un evento: `claimed` si es nuestro, `done` si ya se envió (o se decidió no
    * enviarlo) y `busy` si otro lo está enviando; una reserva SENDING más vieja que `staleBefore` se

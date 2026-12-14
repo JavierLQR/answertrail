@@ -392,6 +392,26 @@ describe('el almacén de accounts', () => {
     expect(everyone.every((user) => user.userId.startsWith('u_'))).toBe(true);
   });
 
+  it('el límite de personas: sin PlanChanged, el de free; null es sin límite; uno más viejo no pisa', async () => {
+    await expect(store.getSeatLimit('sitios')).resolves.toBe(1);
+    await expect(store.saveSeatLimit('sitios', null, '2026-12-13T11:00:00.000Z')).resolves.toBe(
+      true,
+    );
+    await expect(store.getSeatLimit('sitios')).resolves.toBeNull();
+    // El reintento de un cambio anterior llega tarde: no cuenta.
+    await expect(store.saveSeatLimit('sitios', 5, '2026-12-13T10:00:00.000Z')).resolves.toBe(false);
+    await expect(store.getSeatLimit('sitios')).resolves.toBeNull();
+    await expect(store.saveSeatLimit('sitios', 20, '2026-12-13T12:00:00.000Z')).resolves.toBe(true);
+    await expect(store.getSeatLimit('sitios')).resolves.toBe(20);
+  });
+
+  it('la ficha del límite no se cuela en el equipo ni entre las personas', async () => {
+    const before = await store.listTeam('acme');
+    await store.saveSeatLimit('acme', 5, '2026-12-13T10:00:00.000Z');
+    await expect(store.listTeam('acme')).resolves.toEqual(before);
+    expect((await store.allUsers()).every((user) => user.userId.startsWith('u_'))).toBe(true);
+  });
+
   it('deleteRefresh se puede repetir', async () => {
     await store.saveRefresh('gone', record);
     await store.deleteRefresh('gone');

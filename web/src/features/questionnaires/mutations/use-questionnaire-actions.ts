@@ -1,4 +1,4 @@
-import type { QuestionnaireDetail } from '@answertrail/contracts';
+import type { QuestionnaireDetail, QuestionnaireView } from '@answertrail/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { ApiError } from '@/lib/api';
@@ -8,6 +8,7 @@ import { applyReviewed } from '../services/review';
 import {
   approveQuestionnaire,
   exportQuestionnaire,
+  retryQuestionnaire,
   reviewQuestion,
 } from '../services/questionnaires';
 
@@ -45,10 +46,14 @@ export function useReviewQuestion(questionnaireId: string) {
   });
 }
 
-export function useApproveQuestionnaire(questionnaireId: string) {
+/** Una acción que devuelve cómo queda el cuestionario: la caché se pone al día con ella. */
+function useQuestionnaireUpdate(
+  questionnaireId: string,
+  action: (id: string) => Promise<QuestionnaireView>,
+) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => approveQuestionnaire(questionnaireId),
+    mutationFn: () => action(questionnaireId),
     onSuccess: (questionnaire) => {
       client.setQueryData<QuestionnaireDetail>(
         questionnaireKey(questionnaireId),
@@ -58,6 +63,13 @@ export function useApproveQuestionnaire(questionnaireId: string) {
     },
   });
 }
+
+export const useApproveQuestionnaire = (questionnaireId: string) =>
+  useQuestionnaireUpdate(questionnaireId, approveQuestionnaire);
+
+/** Reintentar uno "sin cupo": vuelve a esperar cupo. */
+export const useRetryQuestionnaire = (questionnaireId: string) =>
+  useQuestionnaireUpdate(questionnaireId, retryQuestionnaire);
 
 /** Descargar el Excel: la API lo arma y da una URL; el navegador la abre y lo guarda. */
 export function useExportQuestionnaire(questionnaireId: string) {

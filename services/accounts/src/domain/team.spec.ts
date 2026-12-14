@@ -15,13 +15,58 @@ const bob = {
   role: 'member' as const,
 };
 
-/** Unas Deps con Ana (admin) y Bob (member) en Acme. */
+/** Unas Deps con Ana (admin) y Bob (member) en Acme, en un plan sin límite de personas. */
 function acme() {
   const deps = fakeDepsWithAna();
   deps.state.users.set(`acme#${bob.userId}`, bob);
   deps.state.emails.set(bob.email, { kind: 'user', companyId: 'acme', userId: bob.userId });
+  deps.state.seatLimits.set('acme', null);
   return deps;
 }
+
+const eva = { email: 'eva@acme.com', role: 'member' as const };
+
+describe('el límite de personas del plan', () => {
+  it('free (sin límite guardado): solo el admin; invitar a alguien, 409 seat-limit y nada más', async () => {
+    const deps = fakeDepsWithAna();
+    await expect(invite(admin, eva, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'seat-limit',
+    });
+    expect(deps.state.invites.size).toBe(0);
+    expect(deps.state.emails.has(eva.email)).toBe(false);
+  });
+
+  it('cuentan las personas y las invitaciones vigentes, no las caducadas', async () => {
+    const deps = acme();
+    deps.state.seatLimits.set('acme', 4);
+    // Una invitación caducada (el reloj de las fakes marca 1.000.000 s) no ocupa sitio.
+    deps.state.invites.set('acme#old@acme.com', {
+      companyId: 'acme',
+      email: 'old@acme.com',
+      role: 'member',
+      invitedBy: 'u_1',
+      expiresAt: 999_999,
+    });
+    await invite(admin, eva, deps);
+    await invite(admin, { email: 'leo@acme.com', role: 'member' }, deps);
+    // Ana, Bob, Eva y Leo: el plan está lleno.
+    await expect(
+      invite(admin, { email: 'mia@acme.com', role: 'member' }, deps),
+    ).rejects.toMatchObject({ status: 409, code: 'seat-limit' });
+  });
+
+  it('bajar de plan con más personas de las que permite: nadie sale y no deja invitar', async () => {
+    const deps = acme();
+    deps.state.seatLimits.set('acme', 1);
+    const team = await getTeam(admin, deps);
+    expect(team.users.map((user) => user.email).sort()).toEqual(['ana@acme.com', 'bob@acme.com']);
+    await expect(invite(admin, eva, deps)).rejects.toMatchObject({
+      status: 409,
+      code: 'seat-limit',
+    });
+  });
+});
 
 describe('el equipo', () => {
   it('invitar: una invitación de 7 días con quién invitó; GET /team la enseña junto a las personas', async () => {

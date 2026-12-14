@@ -34,7 +34,10 @@ async function answering() {
     { row: 2, text: '¿MFA?' },
     { row: 3, text: '¿Copias?' },
   ]);
-  await fake.deps.startAnswering(ref, 2);
+  // La saga: espera cupo, hay cupo y sus preguntas salen a responderse.
+  await fake.deps.submitQuestionnaire(ref, 2);
+  await fake.deps.startAnswering(ref);
+  await fake.deps.releaseQuestions(ref);
   return fake;
 }
 

@@ -30,7 +30,7 @@ async function arrived(file: Uint8Array, status: QuestionnaireRecord['status'] =
 const current = (fake: ReturnType<typeof fakeDeps>) => fake.deps.getQuestionnaire(ref);
 
 describe('parseQuestionnaire', () => {
-  it('un Excel bueno: guarda sus preguntas y pasa a ANSWERING con su total', async () => {
+  it('un Excel bueno: guarda sus preguntas retenidas y pasa a SUBMITTED (espera cupo) con su total', async () => {
     const fake = await arrived(await xlsxWith([['Pregunta'], ['¿MFA?'], ['¿Copias?']]));
 
     await expect(parseQuestionnaire(ref, 'xlsx', fake.deps)).resolves.toEqual({
@@ -39,14 +39,16 @@ describe('parseQuestionnaire', () => {
     });
     // Y dónde estaban: la primera hoja, con la cabecera en la fila 1 (para exportar).
     await expect(current(fake)).resolves.toMatchObject({
-      status: 'ANSWERING',
+      status: 'SUBMITTED',
       total: 2,
       sheet: 0,
       headerRow: 1,
     });
-    expect((await fake.deps.getQuestions(ref.questionnaireId)).map((q) => q.text)).toEqual([
-      '¿MFA?',
-      '¿Copias?',
+    // Retenidas hasta que usage reserve el cupo: todavía no salen a responderse.
+    const saved = await fake.deps.getQuestions(ref.questionnaireId);
+    expect(saved.map((q) => [q.text, q.status])).toEqual([
+      ['¿MFA?', 'HELD'],
+      ['¿Copias?', 'HELD'],
     ]);
   });
 
@@ -84,24 +86,13 @@ describe('parseQuestionnaire', () => {
     await expect(current(fake)).resolves.toMatchObject({ status: 'READY' });
   });
 
-  it('si todas las respuestas llegan antes de que termine, lo deja READY', async () => {
-    const fake = await arrived(await xlsxWith([['¿MFA?'], ['¿Copias?']]));
-    const save = fake.deps.saveQuestions;
-    fake.deps.saveQuestions = async (questionnaire, questions) => {
-      await save(questionnaire, questions);
-      // El answerer es más rápido que el parser: las dos respuestas llegan antes de startAnswering.
-      for (const id of ['0001', '0002']) {
-        await fake.deps.recordAnswer(questionnaire, id, {
-          status: 'ANSWERED',
-          answer: 'Sí',
-          citations: [],
-        });
-      }
-    };
-
+  it('una pregunta retenida no acepta respuesta: nadie la responde antes de que haya cupo', async () => {
+    const fake = await arrived(await xlsxWith([['¿MFA?']]));
     await parseQuestionnaire(ref, 'xlsx', fake.deps);
-
-    await expect(current(fake)).resolves.toMatchObject({ status: 'READY', done: 2, total: 2 });
+    const header = await current(fake);
+    await expect(
+      fake.deps.recordAnswer(header!, '0001', { status: 'ANSWERED', answer: 'Sí', citations: [] }),
+    ).resolves.toBe(false);
   });
 });
 

@@ -36,6 +36,14 @@ const MESSAGES: Record<string, string> = {
 export const reviewErrorMessage = (error: Error) =>
   errorText(error, MESSAGES, 'No se pudo guardar. Inténtalo de nuevo.');
 
+/** El texto para la persona de un error al reintentar uno que se quedó sin cupo. */
+export const retryErrorMessage = (error: Error) =>
+  errorText(
+    error,
+    { 'questionnaire-not-blocked': 'Ya no estaba sin cupo: actualiza la página.' },
+    'No se pudo reintentar. Inténtalo de nuevo.',
+  );
+
 /** El texto para la persona de un error al preparar el Excel. */
 export const exportErrorMessage = (error: Error) =>
   errorText(error, MESSAGES, 'No se pudo preparar el Excel. Inténtalo de nuevo.');
